@@ -1,5 +1,9 @@
 # studio-audio-notes 更新记录
 
+## 26.11.17（2026-11-30）
+
+- 合并原始录音与视频命名规则，统一从录音整理助手调用。
+
 ## 26.11.16（2026-11-24 · 清洗迁入 studio-skills 新仓并与 StudioData 解耦）
 
 - 迁入 `studio-skills` V2 仓库，修正标题残留的版本后缀（统一为「录音整理助手」），清理正文中所有旧目录名 `local/customer-audio-notes/` 引用，统一对齐至仓库外 `StudioData/models/`、`StudioData/references/studio-audio-notes/` 与 `StudioData/outputs/`。
