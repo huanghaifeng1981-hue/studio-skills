@@ -1,0 +1,7 @@
+{
+  "erp_base_url": "http://erp.example.local",
+  "shop_id": "1",
+  "shop_name": "旗舰店",
+  "output_dir": "~/Documents/ChatGPT/StudioData/outputs/studio-erp-daily-sales",
+  "co_owner_mode": "split"
+}
