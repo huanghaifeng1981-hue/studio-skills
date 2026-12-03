@@ -22,6 +22,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "shop_id": "1",
     "shop_name": "旗舰店",
     "output_dir": "~/Documents/ChatGPT/StudioData/outputs/studio-erp-daily-sales",
+    "report_file": "",
     "co_owner_mode": "split",
 }
 
@@ -66,6 +67,10 @@ def load_config(config_path: str | None = None) -> dict[str, Any]:
         cfg["_config_path"] = str(candidates[0])
 
     cfg["output_dir"] = str(Path(str(cfg["output_dir"])).expanduser())
+    if str(cfg.get("report_file", "")).strip():
+        cfg["report_file"] = str(Path(str(cfg["report_file"])).expanduser())
+    else:
+        cfg["report_file"] = ""
     return cfg
 
 
@@ -406,7 +411,7 @@ def render_monthly_markdown(month_key: str, store: dict[str, Any]) -> str:
 
     lines.extend(["", "## 每日门市业绩明细", ""])
 
-    for date_key in sorted_dates:
+    for date_key in reversed(sorted_dates):
         day = days_map[date_key]
         lines.extend([
             f"### {date_key}",
@@ -439,6 +444,144 @@ def render_monthly_markdown(month_key: str, store: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def extract_frontmatter(content: str) -> str:
+    """保留已有 Markdown 页首 YAML frontmatter（如 version、implementation、feishu_url）。"""
+    m = re.match(r"^---\r?\n.*?\r?\n---\r?\n", content, flags=re.DOTALL)
+    return m.group(0) if m else ""
+
+
+def render_combined_markdown(
+    store: dict[str, Any],
+    title: str = "门市日业绩统计",
+    frontmatter: str = "",
+) -> str:
+    days_map: dict[str, dict[str, Any]] = store.get("days", {})
+    sorted_all_dates = sorted(days_map.keys())
+
+    shop_names = sorted({escape_md_cell(d.get("shop_name", "旗舰店")) for d in days_map.values() if d.get("shop_name")})
+    shop_display = " / ".join(shop_names) if shop_names else "旗舰店"
+
+    modes = {d.get("co_owner_mode", "split") for d in days_map.values()}
+    mode_display = " / ".join(co_owner_label(m) for m in sorted(modes)) if modes else co_owner_label("split")
+
+    months_grouped: dict[str, list[str]] = defaultdict(list)
+    latest_updated = ""
+    for date_key in sorted_all_dates:
+        months_grouped[date_key[:7]].append(date_key)
+        day = days_map[date_key]
+        if day.get("updated_at", "") > latest_updated:
+            latest_updated = day.get("updated_at", "")
+
+    # 最新月份排在最前面，方便打开文档直接查看当月进度
+    sorted_months = sorted(months_grouped.keys(), reverse=True)
+
+    lines: list[str] = []
+    if frontmatter:
+        lines.append(frontmatter.rstrip("\r\n"))
+        lines.append("")
+
+    lines.extend([
+        f"# {title}",
+        "",
+        f"- **分店**：{shop_display}",
+        f"- **统计口径**：ERP 日报表 · 收入表「业绩归属 + 收款」（{mode_display}）",
+        f"- **已记录月份**：{len(sorted_months)} 个月（共 {len(sorted_all_dates)} 天）",
+        f"- **最后更新**：{latest_updated or datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        "",
+    ])
+
+    for m_idx, month_key in enumerate(sorted_months):
+        year_str, month_str = month_key.split("-")
+        month_dates = sorted(months_grouped[month_key], reverse=True)
+
+        monthly_staff: dict[str, Decimal] = defaultdict(lambda: Decimal("0.00"))
+        monthly_total = Decimal("0.00")
+        for date_key in month_dates:
+            day = days_map[date_key]
+            monthly_total += Decimal(str(day["total"]))
+            for item in day.get("staff", []):
+                monthly_staff[item["name"]] += Decimal(str(item["amount"]))
+
+        sorted_monthly_staff = sorted(
+            monthly_staff.items(),
+            key=lambda item: (-item[1], item[0]),
+        )
+
+        if m_idx > 0:
+            lines.extend(["---", ""])
+
+        lines.extend([
+            f"## {year_str}年{int(month_str):02d}月",
+            "",
+            f"- **本月已记录天数**：{len(month_dates)} 天",
+            f"- **本月累计总业绩**：**{format_money(monthly_total)} 元**",
+            "",
+            "### 本月门市累计汇总",
+            "",
+            "| 业绩归属 | 本月累计业绩（元） |",
+            "|---|---:|",
+        ])
+
+        if sorted_monthly_staff:
+            for name, amt in sorted_monthly_staff:
+                lines.append(f"| {escape_md_cell(name)} | {format_money(amt)} |")
+        else:
+            lines.append("| （暂无数据） | 0.00 |")
+        lines.append(f"| **本月合计** | **{format_money(monthly_total)}** |")
+
+        lines.extend(["", "### 每日门市业绩明细", ""])
+        for date_key in month_dates:
+            day = days_map[date_key]
+            lines.extend([
+                f"#### {date_key}",
+                "",
+                f"- **当日总业绩**：**{day['total']} 元**（收入表共 {day['row_count']} 笔）",
+                "",
+                "| 业绩归属 | 当日总业绩（元） |",
+                "|---|---:|",
+            ])
+            staff_list = day.get("staff", [])
+            if staff_list:
+                for item in staff_list:
+                    lines.append(f"| {escape_md_cell(item['name'])} | {item['amount']} |")
+            else:
+                lines.append("| （当日无收款记录） | 0.00 |")
+            lines.append(f"| **当日合计** | **{day['total']}** |")
+            lines.append("")
+
+    store_payload = {
+        "mode": "single_file",
+        "days": {k: days_map[k] for k in sorted_all_dates},
+    }
+    serialized = json.dumps(store_payload, ensure_ascii=False, indent=2)
+    lines.extend([
+        DATA_MARKER_START,
+        serialized,
+        DATA_MARKER_END,
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def write_days_to_single_report(
+    day_summaries: list[dict[str, Any]],
+    report_file: Path,
+) -> Path:
+    store = load_monthly_store(report_file)
+    frontmatter = ""
+    if report_file.is_file():
+        frontmatter = extract_frontmatter(report_file.read_text(encoding="utf-8"))
+
+    days_dict = store.setdefault("days", {})
+    for summary in day_summaries:
+        days_dict[summary["date"]] = summary
+
+    title = report_file.stem or "门市日业绩统计"
+    rendered = render_combined_markdown(store, title=title, frontmatter=frontmatter)
+    atomic_write_text(report_file, rendered)
+    return report_file
+
+
 def write_days_to_monthly_reports(
     day_summaries: list[dict[str, Any]],
     output_dir: Path,
@@ -460,7 +603,12 @@ def write_days_to_monthly_reports(
         stores_by_month[month_key] = (md_path, store)
 
     for month_key, (md_path, store) in stores_by_month.items():
+        frontmatter = ""
+        if md_path.is_file():
+            frontmatter = extract_frontmatter(md_path.read_text(encoding="utf-8"))
         rendered = render_monthly_markdown(month_key, store)
+        if frontmatter:
+            rendered = f"{frontmatter.rstrip()}\n\n{rendered}"
         atomic_write_text(md_path, rendered)
 
     return [stores_by_month[s["date"][:7]][0] for s in day_summaries]
@@ -471,6 +619,22 @@ def write_day_to_monthly_report(
     output_dir: Path,
 ) -> Path:
     return write_days_to_monthly_reports([day_summary], output_dir)[0]
+
+
+def resolve_target_mode(
+    cfg: dict[str, Any],
+    report_file_arg: str | None,
+    output_dir_arg: str | None,
+) -> tuple[Path | None, Path]:
+    if report_file_arg:
+        rf = Path(report_file_arg).expanduser()
+        return rf, rf.parent
+    if output_dir_arg:
+        return None, Path(output_dir_arg).expanduser()
+    if cfg.get("report_file"):
+        rf = Path(str(cfg["report_file"])).expanduser()
+        return rf, rf.parent
+    return None, Path(str(cfg["output_dir"])).expanduser()
 
 
 def format_day_brief(day_summary: dict[str, Any], md_path: Path) -> str:
@@ -488,7 +652,7 @@ def format_day_brief(day_summary: dict[str, Any], md_path: Path) -> str:
         lines.append("| （当日无收款记录） | 0.00 |")
     lines.append(f"| **合计** | **{day_summary['total']}** |")
     lines.append("")
-    lines.append(f"已更新月度报表：{md_path}")
+    lines.append(f"已更新报表：{md_path}")
     return "\n".join(lines)
 
 
@@ -496,13 +660,15 @@ def cmd_config(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     if args.output_dir:
         cfg["output_dir"] = str(Path(args.output_dir).expanduser())
+    if args.report_file:
+        cfg["report_file"] = str(Path(args.report_file).expanduser())
     print(json.dumps(cfg, ensure_ascii=False, indent=2))
     return 0
 
 
 def cmd_record(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
-    output_dir = Path(args.output_dir).expanduser() if args.output_dir else Path(cfg["output_dir"])
+    report_file, output_dir = resolve_target_mode(cfg, args.report_file, args.output_dir)
     co_owner_mode = args.co_owner_mode or cfg.get("co_owner_mode", "split")
 
     if args.input_json:
@@ -523,7 +689,11 @@ def cmd_record(args: argparse.Namespace) -> int:
         )
         for item in items
     ]
-    paths = write_days_to_monthly_reports(summaries, output_dir)
+    if report_file is not None:
+        written = write_days_to_single_report(summaries, report_file)
+        paths = [written for _ in summaries]
+    else:
+        paths = write_days_to_monthly_reports(summaries, output_dir)
     results = list(zip(summaries, paths))
 
     if args.json:
@@ -544,13 +714,17 @@ def cmd_record(args: argparse.Namespace) -> int:
 
 def cmd_show(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
-    output_dir = Path(args.output_dir).expanduser() if args.output_dir else Path(cfg["output_dir"])
+    report_file, output_dir = resolve_target_mode(cfg, args.report_file, args.output_dir)
 
     if args.date:
         target_date = normalize_date(args.date)
         month_key = target_date[:7]
-        md_path = output_dir / f"{month_key}.md"
-        store = load_monthly_store(md_path, expected_month=month_key)
+        if report_file is not None:
+            md_path = report_file
+            store = load_monthly_store(md_path)
+        else:
+            md_path = output_dir / f"{month_key}.md"
+            store = load_monthly_store(md_path, expected_month=month_key)
         day = store.get("days", {}).get(target_date)
         if not day:
             print(f"未在 {md_path} 中找到 {target_date} 的记录。", file=sys.stderr)
@@ -560,6 +734,20 @@ def cmd_show(args: argparse.Namespace) -> int:
 
     if args.month:
         month_key = normalize_month(args.month)
+        if report_file is not None:
+            if not report_file.is_file():
+                print(f"未找到汇总报表：{report_file}", file=sys.stderr)
+                return 1
+            store = load_monthly_store(report_file)
+            month_days = {k: v for k, v in store.get("days", {}).items() if k.startswith(f"{month_key}-")}
+            if not month_days:
+                print(f"未在 {report_file} 中找到 {month_key} 的记录。", file=sys.stderr)
+                return 1
+            rendered = render_monthly_markdown(month_key, {"days": month_days})
+            marker_idx = rendered.rfind(DATA_MARKER_START)
+            print((rendered[:marker_idx] if marker_idx != -1 else rendered).strip())
+            return 0
+
         md_path = output_dir / f"{month_key}.md"
         if not md_path.is_file():
             print(f"未找到月度报表：{md_path}", file=sys.stderr)
@@ -569,33 +757,45 @@ def cmd_show(args: argparse.Namespace) -> int:
         print((content[:marker_idx] if marker_idx != -1 else content).strip())
         return 0
 
+    if report_file is not None:
+        if not report_file.is_file():
+            print(f"未找到汇总报表：{report_file}", file=sys.stderr)
+            return 1
+        content = report_file.read_text(encoding="utf-8")
+        marker_idx = content.rfind(DATA_MARKER_START)
+        print((content[:marker_idx] if marker_idx != -1 else content).strip())
+        return 0
+
     print("请提供 --date YYYY-MM-DD 或 --month YYYY-MM", file=sys.stderr)
     return 2
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="ERP 门市当日业绩汇总与按月 Markdown 报表工具")
+    parser = argparse.ArgumentParser(description="ERP 门市当日业绩汇总与 Markdown 报表工具")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_cfg = sub.add_parser("config", help="输出当前生效的外部配置")
     p_cfg.add_argument("--config", help="外部 JSON 配置文件路径")
-    p_cfg.add_argument("--output-dir", help="覆盖输出目录")
+    p_cfg.add_argument("--output-dir", help="覆盖输出目录（按月分文件模式）")
+    p_cfg.add_argument("--report-file", help="覆盖单文件汇总报表路径（所有月份合一）")
     p_cfg.set_defaults(func=cmd_config)
 
-    p_rec = sub.add_parser("record", help="解析 ERP 日报表 JSON 并更新按月 Markdown 报表")
+    p_rec = sub.add_parser("record", help="解析 ERP 日报表 JSON 并更新 Markdown 报表")
     p_rec.add_argument("--input-json", help="输入 JSON 文件路径（省略时从 stdin 读取）")
     p_rec.add_argument("--config", help="外部 JSON 配置文件路径")
-    p_rec.add_argument("--output-dir", help="覆盖输出目录")
+    p_rec.add_argument("--output-dir", help="覆盖输出目录（按月分文件模式）")
+    p_rec.add_argument("--report-file", help="覆盖单文件汇总报表路径（所有月份合一）")
     p_rec.add_argument("--co-owner-mode", choices=["split", "first", "raw"], help="多人业绩归属方式")
     p_rec.add_argument("--skip-date-verify", action="store_true", help="跳过报表标题日期校验（仅调试用）")
     p_rec.add_argument("--json", action="store_true", help="以 JSON 格式输出结果")
     p_rec.set_defaults(func=cmd_record)
 
-    p_show = sub.add_parser("show", help="查看已归档的某日或某月汇总报表")
+    p_show = sub.add_parser("show", help="查看已归档的某日、某月或全量汇总报表")
     p_show.add_argument("--date", help="查看指定日期（YYYY-MM-DD）")
     p_show.add_argument("--month", help="查看指定月份（YYYY-MM）")
     p_show.add_argument("--config", help="外部 JSON 配置文件路径")
-    p_show.add_argument("--output-dir", help="覆盖输出目录")
+    p_show.add_argument("--output-dir", help="覆盖输出目录（按月分文件模式）")
+    p_show.add_argument("--report-file", help="覆盖单文件汇总报表路径（所有月份合一）")
     p_show.set_defaults(func=cmd_show)
 
     return parser
