@@ -46,9 +46,8 @@ python3 scripts/install.py
 # 实际安装全部技能（默认安装到 ~/.codex/skills）
 python3 scripts/install.py --apply
 
-# 只安装某一个刚审核完的技能，或指定目标目录
+# 只安装某一个刚审核完的技能（统一只装到 ~/.codex/skills，Antigravity 通过 skills.json 共用，不重复装到 ~/.gemini/config/skills）
 python3 scripts/install.py --skill studio-feishu-wiki-sync --apply
-python3 scripts/install.py --target ~/.gemini/config/skills --apply
 ```
 
 多机同步与现场排障流程：
