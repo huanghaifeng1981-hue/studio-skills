@@ -1,0 +1,38 @@
+{
+  "timezone_offset": "+08:00",
+  "max_image_edge": 1200,
+  "targets": {
+    "daily-report": {
+      "name": "员工工作日报群",
+      "chat_id": "oc_replace_with_real_chat_id",
+      "download_images": false,
+      "expected_senders": [
+        "员工A",
+        "员工B<ou_replace_if_duplicate_name>"
+      ],
+      "exclude_senders": [
+        "老板示例"
+      ],
+      "audit_rules": "核对是否包含今日完成事项与明日计划，过滤仅回复“收到”等无效水贴。"
+    },
+    "payment-receipts": {
+      "name": "收款核对群",
+      "chat_id": "oc_replace_with_payment_chat_id",
+      "download_images": true,
+      "expected_senders": [],
+      "exclude_senders": [],
+      "audit_rules": "下载付款截图并交给当前对话模型提取收款金额、时间、支付方式与备注。"
+    },
+    "hygiene-check": {
+      "name": "门店卫生打卡群",
+      "chat_id": "oc_replace_with_hygiene_chat_id",
+      "download_images": true,
+      "expected_senders": [
+        "员工A",
+        "员工B"
+      ],
+      "exclude_senders": [],
+      "audit_rules": "核对是否按区域拍摄卫生照片，检查地面、桌面、化妆台是否整洁。"
+    }
+  }
+}
