@@ -13,7 +13,7 @@
 | [studio-checkin-video](skills/studio-checkin-video/SKILL.md) | 选片短视频打卡流程 | 26.11.29 | active | 从 ERP 选片表到底片提取、选片、剪映制片、原 NAS 回存、年度总表与副本清理全流程 |
 | [studio-audio-notes](skills/studio-audio-notes/SKILL.md) | 录音整理助手 | 26.12.1 | draft | 原始音视频命名与归档，客户选片沟通、会议及培训录音转写与摘要 |
 | [studio-capture-one-raw-convert](skills/studio-capture-one-raw-convert/SKILL.md) | 飞思 AI 转档 | 26.11.28 | active | 经 AppleScript 对客人 RAW 逐张调色温色调、人物与环境分区曝光、套默认润饰并导出原尺寸 100 质量 JPG |
-| [studio-erp-daily-sales](skills/studio-erp-daily-sales/SKILL.md) | ERP 门市日业绩月度汇总 | 26.12.5 | active | 通过浏览器查 ERP 日报表收入表（业绩归属+收款，多人平均分），按月汇总输出 Markdown 报表 |
+| [studio-erp-daily-sales](skills/studio-erp-daily-sales/SKILL.md) | ERP 门市日业绩月度汇总 | 26.12.6 | active | 通过浏览器查 ERP 日报表收入表（业绩归属+收款，多人平均分），按月汇总输出 Markdown 报表 |
 
 ## 目录结构（代码仓 vs 数据目录）
 

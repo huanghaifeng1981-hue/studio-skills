@@ -207,6 +207,7 @@ class UpdateMonthlyReportTests(unittest.TestCase):
             self.assertIn("| 元甲 | 800.00 |", text)
             self.assertIn("| 欢欢 | 600.00 |", text)
             self.assertEqual(text.count("### 2026-12-02"), 1)
+            self.assertLess(text.index("### 2026-12-02"), text.index("### 2026-12-01"))
             self.assertNotIn("| 欢欢 | 500.00 |", text)
             self.assertIn("## 本月门市累计汇总", text)
             self.assertIn("## 每日门市业绩明细", text)
@@ -292,6 +293,73 @@ class UpdateMonthlyReportTests(unittest.TestCase):
 
             with self.assertRaises(ValueError):
                 MOD.main(["show", "--month", "../evil", "--output-dir", str(out_dir)])
+
+    def test_single_report_file_multi_month_and_frontmatter_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            report_file = tmp / "门市日业绩统计.md"
+            batch_file = tmp / "multi_month.json"
+            batch_file.write_text(
+                json.dumps(
+                    [
+                        {
+                            "date": "2026-11-30",
+                            "header_text": "日报表 2026年11月30日 旗舰店",
+                            "rows": [
+                                ["收入表"],
+                                SAMPLE_HEADER,
+                                ["", "1", "A", "木木", "套系", "木木", "0", "1000.0[微信]", "1000.0", "套系", "", "", ""],
+                            ],
+                        },
+                        {
+                            "date": "2026-12-02",
+                            "header_text": "日报表 2026年12月02日 旗舰店",
+                            "rows": [
+                                ["收入表"],
+                                SAMPLE_HEADER,
+                                ["", "2", "B", "欢欢", "套系", "欢欢,乐乐", "0", "600.0[抖音]", "600.0", "套系", "", "", ""],
+                            ],
+                        },
+                    ],
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            # 首次写入单文件
+            rec_buf = io.StringIO()
+            with contextlib.redirect_stdout(rec_buf):
+                rc = MOD.main(["record", "--input-json", str(batch_file), "--report-file", str(report_file)])
+            self.assertEqual(rc, 0)
+            content = report_file.read_text(encoding="utf-8")
+            self.assertIn("# 门市日业绩统计", content)
+            self.assertIn("## 2026年12月", content)
+            self.assertIn("## 2026年11月", content)
+            # 12月应在11月之前（最新月份置顶）
+            self.assertLess(content.index("## 2026年12月"), content.index("## 2026年11月"))
+
+            # 给文件加上知识库 YAML frontmatter（含 feishu_url），再次更新应原样保留
+            fm = '---\nversion: "26.12.1"\nimplementation: "在用"\nfeishu_url: "https://example.feishu.cn/wiki/test"\n---\n\n'
+            report_file.write_text(fm + content, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc2 = MOD.main(["record", "--input-json", str(batch_file), "--report-file", str(report_file)])
+            self.assertEqual(rc2, 0)
+            updated = report_file.read_text(encoding="utf-8")
+            self.assertTrue(updated.startswith('---\nversion: "26.12.1"\nimplementation: "在用"\nfeishu_url: "https://example.feishu.cn/wiki/test"\n---\n'))
+
+            # 验证单文件模式下的 show --month / show --date / show
+            out_month = io.StringIO()
+            with contextlib.redirect_stdout(out_month):
+                self.assertEqual(MOD.main(["show", "--month", "2026-12", "--report-file", str(report_file)]), 0)
+            self.assertIn("600.00", out_month.getvalue())
+            self.assertNotIn("2026-11-30", out_month.getvalue())
+
+            out_all = io.StringIO()
+            with contextlib.redirect_stdout(out_all):
+                self.assertEqual(MOD.main(["show", "--report-file", str(report_file)]), 0)
+            self.assertIn("2026年12月", out_all.getvalue())
+            self.assertIn("2026年11月", out_all.getvalue())
+            self.assertNotIn(MOD.DATA_MARKER_START, out_all.getvalue())
 
 
 if __name__ == "__main__":

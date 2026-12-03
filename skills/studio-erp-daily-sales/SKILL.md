@@ -2,7 +2,7 @@
 name: studio-erp-daily-sales
 description: 通过浏览器（ego-browser）操作影楼 ERP「财务管理 → 日报表」，仅读取收入表「业绩归属」与「收款」两栏（多人业绩平均分），按单日或指定日期统计各人当日总业绩并幂等写入按月汇总的 Markdown 报表文档。
 metadata:
-  version: "26.12.5"
+  version: "26.12.6"
   status: active
   title: ERP 门市日业绩月度汇总
 ---
@@ -14,10 +14,12 @@ metadata:
 - **适用场景**：查询当天或任意指定历史日期（也支持整月/多日批量补查）的 ERP 日报表，仅统计「收入表」内每个人的当日总业绩，并按月份沉淀在同一个 Markdown 文档中，自动生成本月累计总汇总与每日明细。
 - **必要输入**：
   - 目标日期（默认今天；可指定单日如 `2026-12-02` 或多个日期列表）。
-  - 外部配置（ERP 基址、分店名称、输出目录、合单分摊规则），见 [references/config.example.json](references/config.example.json)。
+  - 外部配置（ERP 基址、分店 ID 与名称、目标报表文件 `report_file` 或输出目录 `output_dir`、合单分摊规则），见 [references/config.example.json](references/config.example.json)。
 - **交付产物**：
-  - 按月归档的 Markdown 报表：`<output_dir>/YYYY-MM.md`（例如 `2026-12.md`）。
-  - 报表包含：**本月门市累计汇总**与**每日门市业绩明细**（顶部写清日期，下方列出各人当日总业绩与当日合计）。
+  - 支持两种输出模式（以外部配置为准）：
+    - **单文件汇总模式（推荐）**：配置 `report_file`（如知识库内的 `门市日业绩统计.md`）后，所有月份汇总在同一篇 Markdown 文档中，并自动保留文档页首已有 YAML frontmatter（如 `version`、`implementation`、`feishu_url`）。
+    - **按月分文件模式**：未配置 `report_file` 时，按月输出到 `<output_dir>/YYYY-MM.md`（例如 `2026-12.md`）。
+  - 排序与版式：月份及月内每日明细均按**日期倒序**排列（最新日期置顶）；每月包含**本月门市累计汇总**与**每日门市业绩明细**（顶部写清日期，下方列出各人当日总业绩与当日合计）。
   - 同一天重复查询时幂等覆盖更新该日记录并重算月度累计，绝不重复堆砌。
 
 ## 2. 环境、配置与边界
@@ -61,15 +63,16 @@ metadata:
        ```
    - 所有日期抓完后，按 `ego-browser` 规范在独立收尾脚本中调用 `await task.finish({ keep: [] })` 关闭任务空间。
 
-3. **运行确定性汇总脚本更新月度 Markdown 报表**：
+3. **运行确定性汇总脚本更新 Markdown 汇总报表**：
    ```sh
    python3 scripts/update_monthly_report.py record --input-json "<临时JSON绝对路径>"
    ```
-   - 如需临时覆盖输出目录，附加 `--output-dir "<目标目录>"`。
+   - 如需临时覆盖输出位置，可附加 `--report-file "<目标单文件.md>"`（单文件多月汇总）或 `--output-dir "<目标目录>"`（按月分文件）。
    - 仅查看已归档报表时可直接运行：
      ```sh
      python3 scripts/update_monthly_report.py show --date 2026-12-02
      python3 scripts/update_monthly_report.py show --month 2026-12
+     python3 scripts/update_monthly_report.py show
      ```
 
 ## 4. 验收与异常恢复
@@ -77,6 +80,6 @@ metadata:
 - **完成标准**：
   1. 页面标题日期与目标查询日期 100% 匹配（脚本自动强校验，不匹配即拒绝写入）。
   2. 每笔收入表收款按「业绩归属」人数平均分摊，所有人业绩之和严格等于收入表当日总收款。
-  3. 目标月份的 `YYYY-MM.md` 经同目录临时文件原子替换落盘；若既有非空月报的底部 JSON 缺失或损坏，脚本立即报错中止，绝不静默清空历史记录。
+  3. 目标汇总报表（单文件 `report_file` 或按月 `YYYY-MM.md`）经同目录临时文件原子替换落盘；若既有非空报表的底部 JSON 缺失或损坏，脚本立即报错中止，绝不静默清空历史记录。
 - **中断恢复**：
-  - 批量补查多日时若单日请求超时或会话过期，保留已落盘日期；重新登录后仅补抓剩余日期即可（脚本先全量校验再按月原子写入，按日期幂等覆盖，不会重复累计）。
+  - 批量补查多日时若单日请求超时或会话过期，保留已落盘日期；重新登录后仅补抓剩余日期即可（脚本先全量校验再原子写入，按日期幂等覆盖，不会重复累计）。
