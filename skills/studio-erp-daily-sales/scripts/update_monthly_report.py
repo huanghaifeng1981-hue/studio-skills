@@ -38,7 +38,7 @@ AMOUNT_RE = re.compile(
 )
 HEADER_DATE_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
 SUMMARY_CELL_RE = re.compile(r"^(?:本页|当日|今日|收入|总)?(?:合计|总计|小计)(?:\s*[:：（(].*)?$")
-EMPTY_HINT_RE = re.compile(r"^(?:收入表|(?:当日|今日|本页)?(?:暂无|无|没有)[^|]{0,16}(?:数据|记录|收入|收款)?)$")
+EMPTY_HINT_RE = re.compile(r"^(?:[^\n]{0,4}收入表|(?:当日|今日|本页)?(?:暂无|无|没有)[^|]{0,16}(?:数据|记录|收入|收款)?)$")
 
 
 def default_studio_data_dir() -> Path:

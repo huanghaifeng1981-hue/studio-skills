@@ -2,7 +2,7 @@
 name: studio-erp-daily-sales
 description: 通过浏览器（ego-browser）操作影楼 ERP「财务管理 → 日报表」，仅读取收入表「业绩归属」与「收款」两栏（多人业绩平均分），按单日或指定日期统计各人当日总业绩并幂等写入按月汇总的 Markdown 报表文档。
 metadata:
-  version: "26.12.6"
+  version: "26.12.7"
   status: active
   title: ERP 门市日业绩月度汇总
 ---
