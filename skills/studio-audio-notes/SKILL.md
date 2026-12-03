@@ -2,8 +2,8 @@
 name: studio-audio-notes
 description: 将语音备忘录等导出的客户沟通（含选片）、内部会议或培训教学录音本地或按授权转写，分场景提炼会议决议、选片分析、培训要点及待核实清单。也用于纯原始录音和视频按录制日期统一命名及归档。
 metadata:
-  version: "26.12.1"
-  status: draft
+  version: "26.12.2"
+  status: active
   title: 录音整理助手
 ---
 

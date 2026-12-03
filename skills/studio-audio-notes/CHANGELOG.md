@@ -1,5 +1,9 @@
 # studio-audio-notes 更新记录
 
+## 26.12.2（2026-12-03）· active
+
+- 经真实录音整理、命名及归档验收通过，用户批准状态由 `draft` 正式启用为 `active`。
+
 ## 26.12.1（2026-12-03）
 
 - 新增「门市周会原声自动归档」规则：核验转写与纪要后默认将原始录音按 `门市部会议录音YYYY-MM-DD.原扩展名` 移动至 `meeting_archive.storefront_weekly_directory`，并包含同名冲突防覆盖与内容一致性校验。
