@@ -2,8 +2,8 @@
 name: studio-feishu-message-check
 description: 只读检查飞书群聊与私聊消息（如工作日报提交情况、付款截图、客人打卡截图、卫生照片及跨会话关键词搜索）。通过 lark-cli 拉取文字、话题回复与压缩图片后交由模型识字审阅，不额外调用第三方付费 API。
 metadata:
-  version: "26.12.3"
-  status: draft
+  version: "26.12.4"
+  status: active
   title: 飞书消息检查
 ---
 
@@ -25,7 +25,7 @@ metadata:
 
 ## 2. 环境、配置与边界
 
-- **支持平台**：依赖本机已安装并登录授权的 `lark-cli`（macOS 已完成脚本与单测验证，自带 `sips` 零依赖压缩图片；Windows / Linux 具备 Python 3.9+ 与 `lark-cli` 环境时通用，装有 `Pillow` 时支持本地图片压缩，待实机验证）。
+- **支持平台**：依赖本机已安装并登录授权的 `lark-cli`（macOS 已在真实飞书群完成端到端验收，自带 `sips` 零依赖压缩图片；Windows / Linux 具备 Python 3.9+ 与 `lark-cli` 环境时通用，装有 `Pillow` 时支持本地图片压缩，待实机验证）。
 - **身份与最小只读权限**：
   - 默认统一使用 `--identity user`（对应 `lark-cli --as user`）代表当前登录用户读取其可见的群聊与私聊，无需把机器人拉进业务群。
   - 所需最小只读权限：

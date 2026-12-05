@@ -14,7 +14,8 @@
 | [studio-audio-notes](skills/studio-audio-notes/SKILL.md) | 录音整理助手 | 26.12.2 | active | 原始音视频命名与归档，客户选片沟通、会议及培训录音转写与摘要 |
 | [studio-capture-one-raw-convert](skills/studio-capture-one-raw-convert/SKILL.md) | 飞思 AI 转档 | 26.11.28 | active | 经 AppleScript 对客人 RAW 逐张调色温色调、人物与环境分区曝光、套默认润饰并导出原尺寸 100 质量 JPG |
 | [studio-erp-daily-sales](skills/studio-erp-daily-sales/SKILL.md) | ERP 门市日业绩月度汇总 | 26.12.7 | active | 通过浏览器查 ERP 日报表收入表（业绩归属+收款，多人平均分），按月汇总输出 Markdown 报表 |
-| [studio-feishu-message-check](skills/studio-feishu-message-check/SKILL.md) | 飞书消息检查 | 26.12.3 | draft | 只读检查飞书群聊与私聊消息（日报提交核对、付款/打卡/卫生截图下载压缩与关键词搜索） |
+| [studio-feishu-message-check](skills/studio-feishu-message-check/SKILL.md) | 飞书消息检查 | 26.12.4 | active | 只读检查飞书群聊与私聊消息（日报提交核对、付款/打卡/卫生截图下载压缩与关键词搜索） |
+| [studio-daily-ops-audit](skills/studio-daily-ops-audit/SKILL.md) | 门店每日巡检与汇报 | 26.12.5 | active | 基于飞书消息检查、ERP 选片表与 NAS 目录校验执行门店 4 项每日巡检（卫生 5 区/日报/选片录音/门市三项） |
 
 ## 目录结构（代码仓 vs 数据目录）
 
