@@ -1,0 +1,78 @@
+{
+  "timezone_offset": "+08:00",
+  "erp": {
+    "base_url": "http://erp-host.example",
+    "shop_id": "1"
+  },
+  "feishu_targets": {
+    "daily_growth": "daily-growth",
+    "daily_report": "daily-report"
+  },
+  "hygiene_zones": [
+    {
+      "id": "storefront_1f",
+      "label": "门市一楼卫生图",
+      "owner_group": "storefront"
+    },
+    {
+      "id": "storefront_stairs",
+      "label": "门市楼梯卫生图",
+      "owner_group": "storefront"
+    },
+    {
+      "id": "storefront_3f",
+      "label": "门市三楼卫生图",
+      "owner_group": "storefront"
+    },
+    {
+      "id": "makeup_area",
+      "label": "化妆区卫生图（妆造部有图即可）",
+      "owner_group": "hygiene_makeup"
+    },
+    {
+      "id": "digital_area",
+      "label": "数码卫生图（数码部有图即可）",
+      "owner_group": "hygiene_digital"
+    }
+  ],
+  "roles": {
+    "storefront": [
+      "门市甲<ou_replace_1>",
+      "门市乙<ou_replace_2>",
+      "门市丙<ou_replace_3>"
+    ],
+    "daily_report_required": [
+      "摄影师甲<ou_replace_4>",
+      "化妆师甲<ou_replace_5>",
+      "数码师甲|群昵称示例<ou_replace_6>"
+    ],
+    "daily_report_exempt": [
+      "老板示例<ou_replace_7>",
+      "财务示例<ou_replace_8>",
+      "摄影助理示例<ou_replace_9>",
+      "化妆助理示例<ou_replace_10>",
+      "运营示例<ou_replace_11>"
+    ],
+    "hygiene_makeup": [
+      "化妆师甲<ou_replace_5>"
+    ],
+    "hygiene_digital": [
+      "数码师甲|群昵称示例<ou_replace_6>"
+    ]
+  },
+  "selection_recording": {
+    "mounted_root": "/Volumes/example/选片音视频",
+    "year_dir_template": "{year}年录音",
+    "month_dir_template": "{month}月",
+    "audio_extensions": [
+      ".wma",
+      ".m4a",
+      ".mp3",
+      ".wav",
+      ".aac",
+      ".amr",
+      ".flac",
+      ".ogg"
+    ]
+  }
+}
