@@ -1,0 +1,39 @@
+# 米乐摄影局部清理（mile-local-cleanup V0.2）赛马评测场配置模板
+# 用于在同一批 ground_truth.jsonl 标准样本库上横向对比多组引擎与路由参数组合。
+
+version: "0.2"
+
+gates:
+  # 红框高危穿帮 IoU 匹配阈值
+  red_box_iou_threshold: 0.4
+  # 绿框可自动修背景小污点中心点邻域命中半径（像素）
+  green_center_hit_radius_px: 10.0
+  # 蓝框困难负样本误杀率红线（必须严格 < 1.0%，即 0.01）
+  max_blue_false_kill_rate: 0.01
+  # 工程安全硬指标（必须 100%）
+  min_zero_outside_mask_rate: 1.0
+  min_icc_preserved_rate: 1.0
+
+cost_model:
+  # 3090 本地工作站折旧+电费估算成本（元/小时）
+  local_gpu_3090_cny_per_hour: 2.40
+  # 云端视觉大模型单次请求估算均价（元/次，仅在授权评测云端组合时计入）
+  cloud_vlm_cny_per_call: 0.015
+
+visual_report:
+  # 单文件 HTML 看板内嵌 100% 原始像素放大对比窗尺寸（像素）
+  crop_loupe_size_px: 160
+  # 差值热力图放大倍率（将细微灰阶差放大以便肉眼审阅颗粒与边界）
+  diff_heatmap_gain: 8.0
+  max_visual_samples: 24
+
+candidates:
+  - run_id: "default_local_lama"
+    title: "3090 默认组合 (BiRefNet + Qwen3-VL + OpenCV/LaMa)"
+    profile: "default_local"
+    routes_override: {}
+
+  - run_id: "comfyui_local_workflow"
+    title: "3090 ComfyUI 全工作流组合 (ComfySeg + Qwen3-VL + ComfyLaMa)"
+    profile: "comfyui_local"
+    routes_override: {}

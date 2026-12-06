@@ -1,0 +1,229 @@
+# 米乐摄影局部清理（mile-local-cleanup V0.2）多引擎注册与隐私安全配置模板
+# 注意：本文件仅保留脱敏主机名占位符；真实内网地址请写在仓库外 StudioData/config/studio-local-cleanup/engines.local.yaml
+# 所有 API 密钥仅通过 api_key_env 指定的环境变量读取，严禁明文写入任何 YAML 配置文件。
+
+version: "0.2"
+
+privacy:
+  # 红线 4：默认严格锁死云端上传与本地失败自动回退云端
+  allow_cloud_upload: false
+  allow_cloud_fallback: false
+
+storage:
+  # 正式参考样本库统一存放在门店 NAS 智能体盘（真实 NAS 主机名由 StudioData/config/studio-local-cleanup/engines.local.yaml 覆盖）
+  dataset_smb_url: "smb://nas-host/智能体盘/AGI资料库/05-AGI参考标准库/局部修复参考库"
+  dataset_mount_dir: "/Volumes/智能体盘/AGI资料库/05-AGI参考标准库/局部修复参考库"
+  outputs_dir: "~/Documents/ChatGPT/StudioData/outputs/studio-local-cleanup"
+
+segmenters:
+  birefnet_3090:
+    kind: "birefnet_http"
+    base_url: "http://gpu-3090.internal:8011"
+    endpoint_path: "/v1/segment"
+    is_cloud: false
+    timeout_sec: 15.0
+    targets:
+      - "person"
+      - "main_prop"
+
+  comfyui_seg_3090:
+    kind: "comfyui_seg"
+    base_url: "http://gpu-3090.internal:8188"
+    workflow_name: "birefnet_subject_prop_v1"
+    is_cloud: false
+    timeout_sec: 25.0
+    targets:
+      - "person"
+      - "main_prop"
+
+  vlm_seg_deepseek_flash:
+    kind: "openai_compat_vlm_seg"
+    base_url: "https://api.deepseek.com"
+    model: "deepseek-flash"
+    api_key_env: "DEEPSEEK_API_KEY"
+    is_cloud: true
+    timeout_sec: 35.0
+    max_image_edge: 1280
+
+detectors:
+  vlm_qwen3_local_3090:
+    kind: "openai_compat_vlm"
+    base_url: "http://gpu-3090.internal:8000/v1"
+    model: "Qwen3-VL-8B-Instruct"
+    api_key_env: "LOCAL_VLM_API_KEY"
+    is_cloud: false
+    timeout_sec: 30.0
+    max_image_edge: 1280
+    temperature: 0.0
+    enable_few_shot: true
+    max_few_shot_examples: 6
+
+  vlm_bailian_qwen3_plus:
+    kind: "openai_compat_vlm"
+    base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    model: "qwen3-vl-plus"
+    api_key_env: "DASHSCOPE_API_KEY"
+    is_cloud: true
+    timeout_sec: 35.0
+    max_image_edge: 1280
+    temperature: 0.0
+    enable_few_shot: true
+    max_few_shot_examples: 6
+
+  vlm_deepseek_flash:
+    kind: "openai_compat_vlm"
+    base_url: "https://api.deepseek.com"
+    model: "deepseek-flash"
+    api_key_env: "DEEPSEEK_API_KEY"
+    is_cloud: true
+    timeout_sec: 40.0
+    max_image_edge: 1280
+    temperature: 0.0
+    enable_few_shot: true
+    max_few_shot_examples: 6
+
+  cv_spot_screener:
+    kind: "opencv_dog_median"
+    is_cloud: false
+    dog_sigma_low: 1.2
+    dog_sigma_high: 4.0
+    median_ksize: 15
+    residual_threshold: 10.0
+    min_candidate_area_px: 4
+    max_candidate_area_px: 22500
+    vlm_verify_min_area_px: 400
+
+verifiers:
+  vlm_patch_qwen3_local_3090:
+    kind: "openai_compat_patch_verifier"
+    base_url: "http://gpu-3090.internal:8000/v1"
+    model: "Qwen3-VL-8B-Instruct"
+    api_key_env: "LOCAL_VLM_API_KEY"
+    is_cloud: false
+    timeout_sec: 20.0
+    patch_size_px: 256
+    temperature: 0.0
+    enable_few_shot: true
+
+  vlm_patch_bailian_qwen3_plus:
+    kind: "openai_compat_patch_verifier"
+    base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    model: "qwen3-vl-plus"
+    api_key_env: "DASHSCOPE_API_KEY"
+    is_cloud: true
+    timeout_sec: 25.0
+    patch_size_px: 256
+    temperature: 0.0
+    enable_few_shot: true
+
+  vlm_patch_deepseek_flash:
+    kind: "openai_compat_patch_verifier"
+    base_url: "https://api.deepseek.com"
+    model: "deepseek-flash"
+    api_key_env: "DEEPSEEK_API_KEY"
+    is_cloud: true
+    timeout_sec: 30.0
+    patch_size_px: 256
+    temperature: 0.0
+    enable_few_shot: true
+
+repairers:
+  opencv_local:
+    kind: "opencv_inpaint"
+    method: "seamless_or_telea"
+    telea_radius_px: 4.0
+    is_cloud: false
+
+  opencv_multiscale_local:
+    kind: "opencv_inpaint"
+    method: "multiscale_seamless"
+    telea_radius_px: 5.0
+    restore_grain: true
+    is_cloud: false
+
+  lama_3090:
+    kind: "lama_http"
+    base_url: "http://gpu-3090.internal:8012"
+    endpoint_path: "/v1/inpaint"
+    is_cloud: false
+    timeout_sec: 20.0
+
+  comfyui_lama_3090:
+    kind: "comfyui_lama"
+    base_url: "http://gpu-3090.internal:8188"
+    workflow_name: "lama_roi_inpaint_v1"
+    is_cloud: false
+    timeout_sec: 30.0
+
+  comfyui_flux_fill_3090:
+    kind: "comfyui_flux_fill"
+    base_url: "http://gpu-3090.internal:8188"
+    workflow_name: "flux_fill_object_removal_v1"
+    steps: 20
+    guidance: 30.0
+    restore_grain: true
+    is_cloud: false
+    timeout_sec: 45.0
+
+  cloud_inpaint_api:
+    kind: "cloud_inpaint_http"
+    base_url: "https://api.example-inpaint.internal"
+    endpoint_path: "/v1/inpaint"
+    api_key_env: "CLOUD_INPAINT_API_KEY"
+    restore_grain: true
+    is_cloud: true
+    timeout_sec: 45.0
+
+handoff:
+  photocraft_review_pack:
+    kind: "photocraft_pack"
+    is_cloud: false
+    export_psd_copy: true
+    require_photocraft_cli: false
+
+active_profile: "default_local"
+
+profiles:
+  default_local:
+    description: "生产默认纯本地组合：3090 BiRefNet + 3090 Qwen3-VL-8B + 本地 OpenCV 初筛/微点修复 + 3090 LaMa + 3090 ComfyUI Flux-Fill + PhotoCraft 复核包"
+    segmenter: "birefnet_3090"
+    global_detector: "vlm_qwen3_local_3090"
+    spot_screener: "cv_spot_screener"
+    patch_verifier: "vlm_patch_qwen3_local_3090"
+    small_repairer: "opencv_local"
+    medium_repairer: "lama_3090"
+    generative_repairer: "comfyui_flux_fill_3090"
+    handoff_exporter: "photocraft_review_pack"
+
+  comfyui_local:
+    description: "ComfyUI 工作流组合：3090 ComfyUI 分割 + 3090 Qwen3-VL-8B + 本地 OpenCV + 3090 ComfyUI LaMa + Flux-Fill + PhotoCraft 复核包"
+    segmenter: "comfyui_seg_3090"
+    global_detector: "vlm_qwen3_local_3090"
+    spot_screener: "cv_spot_screener"
+    patch_verifier: "vlm_patch_qwen3_local_3090"
+    small_repairer: "opencv_local"
+    medium_repairer: "comfyui_lama_3090"
+    generative_repairer: "comfyui_flux_fill_3090"
+    handoff_exporter: "photocraft_review_pack"
+
+  bailian_cloud_eval:
+    description: "赛马评测专用云端对照组合（须显式授权 allow_cloud_upload: true 后才允许运行）"
+    segmenter: "birefnet_3090"
+    global_detector: "vlm_bailian_qwen3_plus"
+    spot_screener: "cv_spot_screener"
+    patch_verifier: "vlm_patch_bailian_qwen3_plus"
+    small_repairer: "opencv_local"
+    medium_repairer: "lama_3090"
+    generative_repairer: "comfyui_flux_fill_3090"
+    handoff_exporter: "photocraft_review_pack"
+
+  deepseek_mac_eval:
+    description: "免 3090 过渡实测组合：DeepSeek (deepseek-flash) 视觉定位/穿帮检测/切片复核 + Mac 本机多尺度泊松与颗粒修复 + PhotoCraft 复核包"
+    segmenter: "vlm_seg_deepseek_flash"
+    global_detector: "vlm_deepseek_flash"
+    spot_screener: "cv_spot_screener"
+    patch_verifier: "vlm_patch_deepseek_flash"
+    small_repairer: "opencv_local"
+    medium_repairer: "opencv_multiscale_local"
+    generative_repairer: "opencv_multiscale_local"
+    handoff_exporter: "photocraft_review_pack"
