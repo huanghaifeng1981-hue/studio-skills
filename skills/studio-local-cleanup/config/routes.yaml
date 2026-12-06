@@ -1,0 +1,71 @@
+# 米乐摄影局部清理（mile-local-cleanup V0.2）主体保护与分级动态路由配置模板
+# 路由层仅绑定逻辑槽位名（如 small_repairer / medium_repairer），具体插件由 engines.yaml 的 active_profile 解析。
+
+version: "0.2"
+
+protection:
+  # 人物与主道具分割掩码向外欧氏膨胀像素（构成硬性禁修区 protected_zone）
+  subject_expand_px: 50
+  # 在 50px 硬性禁修区之外额外要求的净安全余量像素（默认 0.0，即瑕疵及羽化蒙版完全落在 50px 保护区外即距原始主体 > 50px）
+  min_margin_outside_protected_zone_px: 0.0
+  # 局部编辑蒙版向外包含边缘过渡的像素半径（严格算入有效编辑蒙版内，蒙版外 100% 零变动）
+  edit_dilate_px: 3
+  edit_feather_px: 3
+  # 局部 ROI 裁切上下文边距像素
+  roi_context_pad_px: 48
+  # 局部背景纹理评估与高频颗粒采样环带（相对编辑蒙版外缘的起止像素）
+  bg_ring_inner_gap_px: 4
+  bg_ring_outer_width_px: 28
+  min_valid_bg_ring_pixels: 64
+
+auto_repair:
+  # 仅白名单内类别有资格进入自动修复评估，其余一律转 review
+  whitelist_categories:
+    - "background_spot"
+  # 局部纯净背景环带灰度拉普拉斯方差上限（> 35.0 视为复杂纹理，强制转 review）
+  max_bg_laplacian_var: 35.0
+  # 仅允许自动修孤立污点（与其他候选瑕疵间距 <= isolation_min_gap_px 时视为成片/粘连污渍，转 review）
+  require_isolated: true
+  isolation_min_gap_px: 12.0
+  # 尺寸分级阈值（按瑕疵外接框最大边 max(width, height) 计算）
+  small_spot_max_side_px: 20
+  medium_spot_max_side_px: 150
+  # 抽象工具槽位绑定（禁止写具体工具类名）
+  small_repairer_slot: "small_repairer"
+  medium_repairer_slot: "medium_repairer"
+  # 20px-150px 中尺寸修复后强制叠加局部环形背景原生高频噪点回填，消除塑料平滑感
+  enable_medium_grain_restore: true
+  grain_gaussian_sigma: 1.2
+  grain_strength: 1.0
+  # 受控局部创成式消除：仅允许对完全落在 50px 主体禁修区外且不碰阴影的背景穿帮（含室内灯架/夹子/胶带/成人手，及室外路人/电瓶车车辆/室外杂物）自动消除
+  enable_generative_removal: true
+  generative_categories:
+    - "light_stand"
+    - "clip"
+    - "tape"
+    - "adult_hand"
+    - "passerby"
+    - "vehicle"
+    - "outdoor_clutter"
+  generative_max_side_px: 1000
+  generative_repairer_slot: "generative_repairer"
+
+review_policy:
+  # 服装污渍、道具破损、阴影入侵永远强制转 PhotoCraft 人工辅助复核（贴身成人手因触碰主体/50px保护区同样被路由器强制拦截进 review）
+  force_review_categories:
+    - "clothing_stain"
+    - "prop_damage"
+    - "shadow_intrusion"
+  handoff_exporter_slot: "handoff_exporter"
+  # 同图既有强制 review 项又有可自动修背景点时，默认保守不预改底图，一并输出多图层 .pcraft/.psd 复核包交 PhotoCraft
+  preclean_spots_before_review: false
+  # 贴身成人手等转 review 时，自动在后台生成透明 AI 预修候选图层 (ai_prepaint_layer.png) 并由 photocraft-cli 无头拼入 .pcraft/.psd
+  enable_ai_prepaint_layer_on_review: true
+  ai_prepaint_categories:
+    - "adult_hand"
+    - "light_stand"
+    - "clip"
+    - "tape"
+    - "passerby"
+    - "vehicle"
+    - "outdoor_clutter"
