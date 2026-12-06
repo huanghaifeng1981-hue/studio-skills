@@ -37,14 +37,17 @@ auto_repair:
   enable_medium_grain_restore: true
   grain_gaussian_sigma: 1.2
   grain_strength: 1.0
-  # 受控局部创成式消除：仅允许对完全落在 50px 主体禁修区外且不碰阴影的背景穿帮（灯架/夹子/胶带/背景边缘成人手）自动消除
+  # 受控局部创成式消除：仅允许对完全落在 50px 主体禁修区外且不碰阴影的背景穿帮（含室内灯架/夹子/胶带/成人手，及室外路人/电瓶车车辆/室外杂物）自动消除
   enable_generative_removal: true
   generative_categories:
     - "light_stand"
     - "clip"
     - "tape"
     - "adult_hand"
-  generative_max_side_px: 600
+    - "passerby"
+    - "vehicle"
+    - "outdoor_clutter"
+  generative_max_side_px: 1000
   generative_repairer_slot: "generative_repairer"
 
 review_policy:
@@ -63,3 +66,6 @@ review_policy:
     - "light_stand"
     - "clip"
     - "tape"
+    - "passerby"
+    - "vehicle"
+    - "outdoor_clutter"

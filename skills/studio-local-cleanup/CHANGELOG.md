@@ -1,5 +1,26 @@
 # studio-local-cleanup 变更记录
 
+## 26.12.11 (2026-12-07) - draft
+
+- 封装**棚拍纯色无缝背景纸整纸精修模块**（可选开启 `--backdrop-polish`，默认关闭不影响常规局部修图与外景照片）：
+  - 新增 [backdrop_polish.py](src/mile_cleanup/core/backdrop_polish.py)：内置水平折痕阶跃识别（自动区分 3～14 灰阶纸折痕与强窗光边缘）、暗脊鞋印检测、3090 `Big-LaMa` 折痕/鞋印擦除、全程 `float32` 边缘保持匀光（带窗光边界保护与转 8-bit 前微颗粒抖动防色带）以及人物主体像素严格零改动锁定；
+  - [pipeline.py](src/mile_cleanup/core/pipeline.py) 与 [cli.py](src/mile_cleanup/cli.py) 新增 `--backdrop-polish` 开关；[openai_vl.py](src/mile_cleanup/plugins/detectors/openai_vl.py) 同步补充背景纸鞋印与折痕排查提示词；
+  - 新增 [test_backdrop_polish.py](tests/test_backdrop_polish.py) 验证主体零变动、折痕/鞋印消除与窗光边界保留。
+
+## 26.12.10 (2026-12-07) - draft
+
+- 对齐 `FLUX.1-Fill-dev`（FP8）官方 9 节点 ComfyUI API 工作流并扩展室内外全场景穿帮类别：
+  - [comfyui_flux_fill.py](src/mile_cleanup/plugins/repairers/comfyui_flux_fill.py) 对齐 ComfyUI 内置 `UNETLoader` (`flux1-fill-dev-fp8.safetensors`) + `DifferentialDiffusion` + `DualCLIPLoader` + `VAELoader` + `FluxGuidance` + `InpaintModelConditioning` + `KSampler` + `VAEDecode`，内置 16 像素对齐缩放、蒙版外零改动强锁与环形原生噪点回填；
+  - [schemas.py](src/mile_cleanup/schemas.py)、[routes.yaml](config/routes.yaml) 与 [openai_vl.py](src/mile_cleanup/plugins/detectors/openai_vl.py) 扩展全场景（室内棚拍/室外外景，儿童/成人/全家福）穿帮类别：新增 `passerby`（路人）、`vehicle`（电瓶车/车辆）、`outdoor_clutter`（室外垃圾桶/杂物），远离主体 50px 保护区可走 3090 `FLUX.1-Fill-dev` 自动消除，贴身或重叠穿帮严格进 PhotoCraft 四层复核包；
+  - [engines.yaml](config/engines.yaml) 将 `hybrid_deepseek_3090_comfyui` 的 `generative_repairer` 切至 `comfyui_flux_fill_3090`。
+
+## 26.12.9 (2026-12-07) - draft
+
+- 完成 RTX 3090 ComfyUI 真机节点协议对齐与单卡混合实战配置：
+  - [comfyui_seg.py](src/mile_cleanup/plugins/segmenters/comfyui_seg.py) 对齐 `ComfyUI-RMBG` 真实节点 `BiRefNetRMBG`（输出槽位 `2: MASK_IMAGE`），新增唯一上传文件名与 `/history` 执行失败提前报错检测；
+  - [comfyui_inpaint.py](src/mile_cleanup/plugins/repairers/comfyui_inpaint.py) 对齐 `Acly/comfyui-inpaint-nodes` 真实节点 `INPAINT_LoadInpaintModel`（`big-lama.pt`）+ `INPAINT_InpaintWithModel`，上传 3 通道 RGB Mask 确保 `LoadImageMask(channel="red")` 兼容；
+  - [engines.yaml](config/engines.yaml) 新增单卡 3090 推荐实战组合 `hybrid_deepseek_3090_comfyui`（3090 ComfyUI BiRefNet + DeepSeek VLM 穿帮检测/复核 + 本地 OpenCV 初筛 + 3090 ComfyUI Big-LaMa + PhotoCraft 复核包）。
+
 ## 26.12.8 (2026-12-06) - draft
 
 - 将技能内所有 Photoshop 复核与标注交互全面替换为 **PhotoCraft（`photocraft-cli`）**：

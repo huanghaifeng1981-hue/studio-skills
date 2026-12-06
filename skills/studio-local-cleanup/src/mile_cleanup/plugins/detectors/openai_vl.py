@@ -39,9 +39,13 @@ from mile_cleanup.schemas import BBoxXYXY, DefectCategory, DetectedDefect
 CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 GLOBAL_SCAN_SYSTEM_PROMPT = (
-    "你是米乐儿童摄影转档净片质检视觉引擎。请检查画面中的穿帮与大瑕疵（成人扶护手 adult_hand、"
-    "灯架 light_stand、夹子 clip、地贴胶带 tape、服装污渍 clothing_stain、道具破损 prop_damage、"
-    "穿帮阴影 shadow_intrusion、明显背景脏点 background_spot）。严禁把纽扣/发饰/正常背景图案误判为瑕疵。"
+    "你是米乐摄影全场景（室内棚拍/室外外景，儿童/成人/全家福）转档净片质检视觉引擎。"
+    "请先区分画面中的拍摄主角/全家福成员与背景穿帮，仅标出真正需要清理的穿帮与瑕疵："
+    "成人扶护手 adult_hand、灯架 light_stand、夹子 clip、地贴胶带 tape、"
+    "背景乱入路人/游客 passerby、电瓶车/汽车/自行车等乱入车辆 vehicle、室外垃圾桶/广告牌/杂物 outdoor_clutter、"
+    "服装污渍 clothing_stain、道具破损 prop_damage、穿帮阴影 shadow_intrusion、"
+    "背景脏点与地面痕迹 background_spot（重点排查无缝背景纸/地面的浅灰鞋印、脚印、踩踏污迹、背景纸折痕/压痕/划痕、散落碎屑）。"
+    "严禁把拍摄主角/全家福成员、刻意打光的光斑/窗光边界、人物正常投影、纽扣/发饰/正常背景图案误判为穿帮或污渍。"
     '只允许输出严格 JSON：{"defects":[{"category":"...","bbox_1000":[x0,y0,x1,y1],'
     '"touches_subject_or_shadow":false,"confidence":0.95,"notes":""}]}，坐标为 0-1000 整数。'
 )

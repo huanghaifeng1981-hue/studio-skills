@@ -21,13 +21,16 @@ class ImageState(StrEnum):
 
 
 class DefectCategory(StrEnum):
-    """Canonical defect and hard-negative categories."""
+    """Canonical defect and hard-negative categories (studio + outdoor full-scene)."""
 
     BACKGROUND_SPOT = "background_spot"
     ADULT_HAND = "adult_hand"
     LIGHT_STAND = "light_stand"
     CLIP = "clip"
     TAPE = "tape"
+    PASSERBY = "passerby"
+    VEHICLE = "vehicle"
+    OUTDOOR_CLUTTER = "outdoor_clutter"
     CLOTHING_STAIN = "clothing_stain"
     PROP_DAMAGE = "prop_damage"
     SHADOW_INTRUSION = "shadow_intrusion"

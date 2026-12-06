@@ -167,7 +167,8 @@ def _start_demo_mock_server(hazard_map: dict[str, list[dict[str, Any]]]) -> tupl
                     w, h = im.size
                     rgb_in = np.asarray(im.convert("RGB"), dtype=np.uint8).copy()
                 buf = BytesIO()
-                if "seg" in wf or "birefnet" in wf:
+                node_types = {str(n.get("class_type", "")) for n in nodes.values() if isinstance(n, dict)}
+                if "seg" in wf or "birefnet" in wf or "BiRefNetRMBG" in node_types:
                     msk = np.zeros((h, w), dtype=np.uint8)
                     msk[int(h * 0.25) : int(h * 0.85), int(w * 0.06) : int(w * 0.27)] = 255
                     Image.fromarray(msk, mode="L").save(buf, format="PNG")

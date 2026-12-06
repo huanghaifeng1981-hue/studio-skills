@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+from mile_cleanup.core.backdrop_polish import BackdropPolishConfig, polish_studio_backdrop
 from mile_cleanup.core.io_color import (
     PreparedRoiTask,
     load_full_image_safe,
@@ -122,6 +123,8 @@ class CleanupPipeline:
         profile_name: str | None = None,
         few_shot_bank_dir: Path | None = None,
         registry: PluginRegistry | None = None,
+        backdrop_polish: bool = False,
+        backdrop_polish_cfg: BackdropPolishConfig | None = None,
     ) -> None:
         ensure_builtin_plugins_registered()
         self.engines_cfg = engines_cfg
@@ -130,6 +133,8 @@ class CleanupPipeline:
         self.profile = engines_cfg.get_profile(self.profile_name)
         self.registry = registry or DEFAULT_REGISTRY
         self.few_shot_bank_dir = few_shot_bank_dir
+        self.backdrop_polish = backdrop_polish
+        self.backdrop_polish_cfg = backdrop_polish_cfg or BackdropPolishConfig()
 
         # Instantiate active profile plugins upfront -> immediately enforces CloudPrivacyLockError
         # if any bound plugin has is_cloud=True while allow_cloud_upload=False!
@@ -388,7 +393,24 @@ class CleanupPipeline:
         try:
             if plan.state == ImageState.CLEAN:
                 dst_file = delivered_dir / src_path.name
-                passthrough_clean_image(src_path, dst_file)
+                if self.backdrop_polish and pz is not None:
+                    polished_rgb, polish_editable = polish_studio_backdrop(
+                        decoded.rgb,
+                        subject_mask=pz.subject_mask,
+                        repairer=self.medium_repairer,
+                        cfg=self.backdrop_polish_cfg,
+                    )
+                    save_repaired_jpeg_safe(decoded, polished_rgb, polish_editable, dst_file)
+                    plan = ImageRoutePlan(
+                        state=ImageState.REPAIRED,
+                        decisions=plan.decisions,
+                        failures=plan.failures,
+                        active_profile=plan.active_profile,
+                        preclean_allowed=plan.preclean_allowed,
+                        summary_reason="studio_backdrop_polish",
+                    )
+                else:
+                    passthrough_clean_image(src_path, dst_file)
                 output_path_str = str(dst_file.resolve())
 
             elif plan.state == ImageState.REPAIRED:
@@ -419,6 +441,14 @@ class CleanupPipeline:
                     grain_sigma=self.routes_cfg.auto_repair.grain_gaussian_sigma,
                     grain_strength=self.routes_cfg.auto_repair.grain_strength,
                 )
+                if self.backdrop_polish and pz is not None:
+                    stitched_rgb, polish_editable = polish_studio_backdrop(
+                        stitched_rgb,
+                        subject_mask=pz.subject_mask,
+                        repairer=self.medium_repairer,
+                        cfg=self.backdrop_polish_cfg,
+                    )
+                    global_editable_mask = global_editable_mask | polish_editable
                 dst_file = delivered_dir / src_path.name
                 save_repaired_jpeg_safe(decoded, stitched_rgb, global_editable_mask, dst_file)
                 output_path_str = str(dst_file.resolve())

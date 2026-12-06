@@ -236,11 +236,11 @@ def test_generative_removal_dual_tier_background_vs_contact_subject(
     )
     assert near_plan.state == ImageState.REVIEW
 
-    # 4. Oversized (>600px) -> STRICTLY REVIEW
+    # 4. Oversized (> generative_max_side_px) -> STRICTLY REVIEW
     huge = DetectedDefect(
         defect_id=f"huge_{gen_cat.value}",
         category=gen_cat,
-        bbox=BBoxXYXY(x0=10, y0=10, x1=650, y1=120),
+        bbox=BBoxXYXY(x0=10, y0=10, x1=routes.auto_repair.generative_max_side_px + 50, y1=120),
         source_plugin="vlm_qwen3_local_3090",
     )
     assert router.evaluate([huge], {huge.defect_id: _safe_metrics()}).state == ImageState.REVIEW
@@ -474,3 +474,51 @@ def test_plugin_registry_dynamic_instantiation_and_duplicate_guard(
             spec=engines.detectors["vlm_bailian_qwen3_plus"],
             privacy=engines.privacy,
         )
+
+
+def test_outdoor_passerby_and_vehicle_generative_routing(
+    default_configs: tuple[EnginesConfig, RoutesConfig],
+) -> None:
+    """Outdoor passerby/vehicle far from subject routes to FLUX-Fill; touching subject routes to REVIEW."""
+    engines, routes = default_configs
+    router = DynamicRouter(routes, engines, profile_name="default_local")
+
+    d_vehicle_far = DetectedDefect(
+        defect_id="veh_far",
+        category=DefectCategory.VEHICLE,
+        bbox=BBoxXYXY(x0=20, y0=20, x1=420, y1=320),
+        source_plugin="vlm_deepseek_flash",
+        touches_subject_or_shadow=False,
+    )
+    m_far = MaskMetrics(
+        dist_to_subject_px=180.0,
+        dist_to_protected_zone_px=130.0,
+        intersects_protected_zone=False,
+        edit_mask_touches_protected_zone=False,
+        local_bg_laplacian_var=120.0,  # Complex outdoor background is allowed for FLUX-Fill
+        is_isolated=True,
+    )
+    plan_far = router.evaluate([d_vehicle_far], {"veh_far": m_far})
+    assert plan_far.state == ImageState.REPAIRED
+    assert plan_far.decisions[0].action == DefectAction.REPAIR_GENERATIVE
+    assert plan_far.decisions[0].resolved_repairer_id == "comfyui_flux_fill_3090"
+
+    d_passerby_near = DetectedDefect(
+        defect_id="passerby_near",
+        category=DefectCategory.PASSERBY,
+        bbox=BBoxXYXY(x0=300, y0=100, x1=460, y1=420),
+        source_plugin="vlm_deepseek_flash",
+        touches_subject_or_shadow=False,
+    )
+    m_near = MaskMetrics(
+        dist_to_subject_px=35.0,
+        dist_to_protected_zone_px=0.0,
+        intersects_protected_zone=True,
+        edit_mask_touches_protected_zone=True,
+        local_bg_laplacian_var=95.0,
+        is_isolated=True,
+    )
+    plan_near = router.evaluate([d_passerby_near], {"passerby_near": m_near})
+    assert plan_near.state == ImageState.REVIEW
+    assert plan_near.decisions[0].action == DefectAction.REVIEW
+    assert "generative_blocked_near_subject:passerby" in plan_near.decisions[0].reason_code

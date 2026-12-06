@@ -100,6 +100,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_prod.add_argument("--input-dir", type=Path, required=True, help="飞思转档全尺寸 JPG 输入目录")
     p_prod.add_argument("--output-dir", type=Path, required=True, help="批次输出目录")
+    p_prod.add_argument(
+        "--backdrop-polish",
+        action="store_true",
+        help="开启棚拍纯色无缝背景纸整纸精修（自动消除地面水平折痕/鞋印并做边缘保持匀光，人物主体严格零改动）",
+    )
     _add_common_config_args(p_prod)
 
     # 3. rerun
@@ -121,6 +126,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="自动选中当前批次 manifest.jsonl 中所有状态为 error 的 photo_id 重跑",
     )
     p_rerun.add_argument("--input-dir", type=Path, default=None, help="可选源图目录兜底")
+    p_rerun.add_argument(
+        "--backdrop-polish",
+        action="store_true",
+        help="开启棚拍纯色无缝背景纸整纸精修（人物主体严格零改动）",
+    )
     _add_common_config_args(p_rerun)
 
     # 4. benchmark
@@ -215,6 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         routes_cfg=routes_cfg,
         profile_name=args.profile,
         few_shot_bank_dir=few_shot_dir,
+        backdrop_polish=bool(getattr(args, "backdrop_polish", False)),
     )
 
     if args.command in ("prod", "run"):

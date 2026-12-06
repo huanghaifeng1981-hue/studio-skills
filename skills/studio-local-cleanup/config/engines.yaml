@@ -29,9 +29,10 @@ segmenters:
   comfyui_seg_3090:
     kind: "comfyui_seg"
     base_url: "http://gpu-3090.internal:8188"
-    workflow_name: "birefnet_subject_prop_v1"
+    birefnet_model: "BiRefNet-general"
+    max_infer_edge: 1536
     is_cloud: false
-    timeout_sec: 25.0
+    timeout_sec: 90.0
     targets:
       - "person"
       - "main_prop"
@@ -151,19 +152,25 @@ repairers:
   comfyui_lama_3090:
     kind: "comfyui_lama"
     base_url: "http://gpu-3090.internal:8188"
-    workflow_name: "lama_roi_inpaint_v1"
+    inpaint_model: "big-lama.pt"
+    restore_grain: true
     is_cloud: false
-    timeout_sec: 30.0
+    timeout_sec: 45.0
 
   comfyui_flux_fill_3090:
     kind: "comfyui_flux_fill"
     base_url: "http://gpu-3090.internal:8188"
-    workflow_name: "flux_fill_object_removal_v1"
+    unet_name: "flux1-fill-dev-fp8.safetensors"
+    weight_dtype: "fp8_e4m3fn"
+    clip_name1: "clip_l.safetensors"
+    clip_name2: "t5xxl_fp8_e4m3fn.safetensors"
+    vae_name: "ae.safetensors"
     steps: 20
     guidance: 30.0
+    max_infer_edge: 1024
     restore_grain: true
     is_cloud: false
-    timeout_sec: 45.0
+    timeout_sec: 120.0
 
   cloud_inpaint_api:
     kind: "cloud_inpaint_http"
@@ -226,4 +233,15 @@ profiles:
     small_repairer: "opencv_local"
     medium_repairer: "opencv_multiscale_local"
     generative_repairer: "opencv_multiscale_local"
+    handoff_exporter: "photocraft_review_pack"
+
+  hybrid_deepseek_3090_comfyui:
+    description: "单卡 3090 全场景实战组合：3090 ComfyUI BiRefNet 像素级主体分割 + DeepSeek (deepseek-flash) 穿帮检测/复核 + 本地 OpenCV 初筛 + 3090 ComfyUI Big-LaMa + 3090 ComfyUI FLUX.1-Fill-dev FP8 外景/复杂背景消除 + PhotoCraft 复核包"
+    segmenter: "comfyui_seg_3090"
+    global_detector: "vlm_deepseek_flash"
+    spot_screener: "cv_spot_screener"
+    patch_verifier: "vlm_patch_deepseek_flash"
+    small_repairer: "opencv_local"
+    medium_repairer: "comfyui_lama_3090"
+    generative_repairer: "comfyui_flux_fill_3090"
     handoff_exporter: "photocraft_review_pack"

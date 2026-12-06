@@ -2,7 +2,7 @@
 name: studio-local-cleanup
 description: 承接飞思（Capture One）RAW 转档后的全尺寸 JPG，在磨皮调色前执行色彩无损的背景孤立污点与非接触背景穿帮局部自动清理、贴身穿帮直出 PhotoCraft 多图层复核包（.pcraft/.psd）、三色样本入库与多引擎赛马对比评测。
 metadata:
-  version: "26.12.8"
+  version: "26.12.11"
   status: draft
   title: 米乐摄影局部清理
 ---

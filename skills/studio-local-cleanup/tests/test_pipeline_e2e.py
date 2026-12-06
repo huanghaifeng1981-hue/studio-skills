@@ -228,7 +228,8 @@ def mock_http_cluster() -> tuple[str, MockServerState]:
                     rgb_in = np.asarray(im.convert("RGB"), dtype=np.uint8).copy()
 
                 out_buf = BytesIO()
-                if "seg" in wf_name or "birefnet" in wf_name:
+                node_types = {str(n.get("class_type", "")) for n in nodes.values() if isinstance(n, dict)}
+                if "seg" in wf_name or "birefnet" in wf_name or "BiRefNetRMBG" in node_types:
                     mask = np.zeros((h, w), dtype=np.uint8)
                     mask[int(h * 0.25) : int(h * 0.75), int(w * 0.05) : int(w * 0.22)] = 255
                     Image.fromarray(mask, mode="L").save(out_buf, format="PNG")
