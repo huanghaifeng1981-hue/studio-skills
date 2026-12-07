@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from collections import defaultdict
@@ -17,6 +20,17 @@ from typing import Any
 DATA_MARKER_START = "<!-- studio-erp-daily-sales:json"
 DATA_MARKER_END = "-->"
 
+DEFAULT_FEISHU_NOTIFY: dict[str, Any] = {
+    "enabled": False,
+    "cli": "lark-cli",
+    "as": "bot",
+    "user_id": "",
+    "user_ids": [],
+    "chat_id": "",
+    "chat_ids": [],
+    "include_monthly_summary": True,
+}
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "erp_base_url": "",
     "shop_id": "1",
@@ -24,6 +38,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "output_dir": "~/Documents/ChatGPT/StudioData/outputs/studio-erp-daily-sales",
     "report_file": "",
     "co_owner_mode": "split",
+    "feishu_notify": dict(DEFAULT_FEISHU_NOTIFY),
 }
 
 AMOUNT_RE = re.compile(
@@ -50,6 +65,7 @@ def default_studio_data_dir() -> Path:
 
 def load_config(config_path: str | None = None) -> dict[str, Any]:
     cfg = dict(DEFAULT_CONFIG)
+    cfg["feishu_notify"] = dict(DEFAULT_FEISHU_NOTIFY)
     candidates: list[Path] = []
     if config_path:
         candidates.append(Path(config_path).expanduser())
@@ -60,7 +76,13 @@ def load_config(config_path: str | None = None) -> dict[str, Any]:
         if path.is_file():
             loaded = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
-                cfg.update({k: v for k, v in loaded.items() if v is not None})
+                for k, v in loaded.items():
+                    if v is None:
+                        continue
+                    if k == "feishu_notify" and isinstance(v, dict):
+                        cfg["feishu_notify"].update({nk: nv for nk, nv in v.items() if nv is not None})
+                    else:
+                        cfg[k] = v
             cfg["_config_path"] = str(path)
             break
     else:
@@ -666,6 +688,172 @@ def cmd_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def format_feishu_markdown(
+    day_summary: dict[str, Any],
+    month_days: dict[str, dict[str, Any]] | None = None,
+    include_monthly_summary: bool = True,
+) -> str:
+    date_str = day_summary["date"]
+    shop_name = day_summary.get("shop_name", "旗舰店")
+    mode_label = co_owner_label(day_summary.get("co_owner_mode", "split"))
+    lines = [
+        f"**【门市日业绩】{date_str}（{shop_name}）**",
+        f"当日总业绩：**{day_summary['total']} 元**（收入表共 {day_summary['row_count']} 笔 · {mode_label}）",
+        "",
+    ]
+    staff_list = day_summary.get("staff", [])
+    if staff_list:
+        for item in staff_list:
+            lines.append(f"- {item['name']}：{item['amount']} 元")
+    else:
+        lines.append("- （当日无收款记录）0.00 元")
+
+    if include_monthly_summary and month_days:
+        month_key = date_str[:7]
+        year_str, month_str = month_key.split("-")
+        monthly_staff: dict[str, Decimal] = defaultdict(lambda: Decimal("0.00"))
+        monthly_total = Decimal("0.00")
+        for d in month_days.values():
+            monthly_total += Decimal(str(d["total"]))
+            for item in d.get("staff", []):
+                monthly_staff[item["name"]] += Decimal(str(item["amount"]))
+        sorted_monthly = sorted(monthly_staff.items(), key=lambda kv: (-kv[1], kv[0]))
+
+        lines.extend([
+            "",
+            f"**【{year_str}年{int(month_str):02d}月累计】已记录 {len(month_days)} 天 · 共 {format_money(monthly_total)} 元**",
+        ])
+        for name, amt in sorted_monthly:
+            lines.append(f"- {name}：{format_money(amt)} 元")
+
+    return "\n".join(lines)
+
+
+def build_feishu_idempotency_key(date_str: str, message_text: str, target_id: str = "") -> str:
+    compact_date = date_str.replace("-", "")
+    raw = f"{target_id}\n{message_text}" if target_id else message_text
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+    return f"erp-sales-{compact_date}-{digest}"
+
+
+def resolve_feishu_targets(notify_cfg: dict[str, Any]) -> list[tuple[str, str]]:
+    targets: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(kind: str, raw_val: Any) -> None:
+        if isinstance(raw_val, list):
+            for item in raw_val:
+                _add(kind, item)
+            return
+        val = str(raw_val or "").strip()
+        if val and (kind, val) not in seen:
+            seen.add((kind, val))
+            targets.append((kind, val))
+
+    _add("user_id", notify_cfg.get("user_ids"))
+    _add("user_id", notify_cfg.get("user_id"))
+    _add("chat_id", notify_cfg.get("chat_ids"))
+    _add("chat_id", notify_cfg.get("chat_id"))
+    if not targets:
+        raise ValueError("飞书推送配置未指定接收目标，请配置 feishu_notify.user_ids 或 feishu_notify.chat_ids。")
+    return targets
+
+
+def resolve_lark_cli(cli_name: str = "lark-cli") -> str:
+    found = shutil.which(cli_name)
+    if found:
+        return found
+    fallback = Path.home() / ".local" / "bin" / cli_name
+    if fallback.is_file():
+        return str(fallback)
+    raise FileNotFoundError(f"未找到飞书 CLI 工具 {cli_name!r}，请确认已安装 lark-cli 并配置好 PATH。")
+
+
+def send_feishu_notification(
+    message_text: str,
+    date_str: str,
+    notify_cfg: dict[str, Any],
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    targets = resolve_feishu_targets(notify_cfg)
+    identity = str(notify_cfg.get("as", "bot")).strip() or "bot"
+    if identity not in {"bot", "user"}:
+        raise ValueError(f"不支持的飞书发送身份: {identity!r}，仅支持 'bot' 或 'user'。")
+
+    cli_bin = resolve_lark_cli(str(notify_cfg.get("cli", "lark-cli")).strip() or "lark-cli")
+    deliveries: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    for target_type, target_val in targets:
+        idem_key = build_feishu_idempotency_key(date_str, message_text, target_val)
+        cmd = [
+            cli_bin,
+            "im",
+            "+messages-send",
+            "--as",
+            identity,
+            "--user-id" if target_type == "user_id" else "--chat-id",
+            target_val,
+            "--markdown",
+            "-",
+            "--idempotency-key",
+            idem_key,
+        ]
+        if dry_run:
+            cmd.append("--dry-run")
+
+        proc = subprocess.run(
+            cmd,
+            input=message_text,
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip()
+            errors.append(f"{target_type}={target_val} 失败（退出码 {proc.returncode}）：{detail}")
+        else:
+            deliveries.append(
+                {
+                    "ok": True,
+                    "dry_run": dry_run,
+                    "idempotency_key": idem_key,
+                    "target_type": target_type,
+                    "target": target_val,
+                    "as": identity,
+                    "stdout": proc.stdout.strip(),
+                }
+            )
+
+    if errors:
+        raise RuntimeError(
+            f"飞书消息部分或全部发送失败（成功 {len(deliveries)}/{len(targets)}）：" + "；".join(errors)
+        )
+
+    return {
+        "ok": True,
+        "dry_run": dry_run,
+        "sent_count": len(deliveries),
+        "deliveries": deliveries,
+    }
+
+
+def load_month_days_for_date(
+    target_date: str,
+    report_file: Path | None,
+    output_dir: Path,
+) -> tuple[Path, dict[str, dict[str, Any]]]:
+    month_key = target_date[:7]
+    if report_file is not None:
+        store = load_monthly_store(report_file)
+        month_days = {k: v for k, v in store.get("days", {}).items() if k.startswith(f"{month_key}-")}
+        return report_file, month_days
+    md_path = output_dir / f"{month_key}.md"
+    store = load_monthly_store(md_path, expected_month=month_key)
+    return md_path, store.get("days", {})
+
+
 def cmd_record(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     report_file, output_dir = resolve_target_mode(cfg, args.report_file, args.output_dir)
@@ -696,19 +884,97 @@ def cmd_record(args: argparse.Namespace) -> int:
         paths = write_days_to_monthly_reports(summaries, output_dir)
     results = list(zip(summaries, paths))
 
-    if args.json:
-        print(
-            json.dumps(
-                [{"summary": s, "report_path": str(p)} for s, p in results],
-                ensure_ascii=False,
-                indent=2,
-            )
+    notify_cfg = dict(cfg.get("feishu_notify", {}))
+    should_notify = (
+        True
+        if args.notify
+        else (False if args.no_notify else bool(notify_cfg.get("enabled", False)))
+    )
+    notify_result: dict[str, Any] | None = None
+    if should_notify:
+        latest_summary = max(summaries, key=lambda s: s["date"])
+        _, month_days = load_month_days_for_date(latest_summary["date"], report_file, output_dir)
+        msg_text = format_feishu_markdown(
+            latest_summary,
+            month_days=month_days,
+            include_monthly_summary=bool(notify_cfg.get("include_monthly_summary", True)),
         )
+        notify_result = send_feishu_notification(
+            msg_text,
+            date_str=latest_summary["date"],
+            notify_cfg=notify_cfg,
+            dry_run=bool(args.dry_run),
+        )
+
+    if args.json:
+        out_obj: Any = [{"summary": s, "report_path": str(p)} for s, p in results]
+        if notify_result is not None:
+            out_obj = {"records": out_obj, "feishu_notify": notify_result}
+        print(json.dumps(out_obj, ensure_ascii=False, indent=2))
     else:
         for idx, (summary, md_path) in enumerate(results):
             if idx > 0:
                 print("\n---\n")
             print(format_day_brief(summary, md_path))
+        if notify_result is not None:
+            tag = "（预览 dry-run）" if notify_result["dry_run"] else ""
+            summary_targets = ", ".join(
+                f"{d['target_type']}={d['target']}" for d in notify_result["deliveries"]
+            )
+            print(f"\n已推送飞书通知{tag}（共 {notify_result['sent_count']} 个接收方）：{summary_targets}")
+    return 0
+
+
+def cmd_notify(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    report_file, output_dir = resolve_target_mode(cfg, args.report_file, args.output_dir)
+    notify_cfg = dict(cfg.get("feishu_notify", {}))
+    if args.user_ids or args.chat_ids:
+        notify_cfg["user_id"] = ""
+        notify_cfg["user_ids"] = list(args.user_ids or [])
+        notify_cfg["chat_id"] = ""
+        notify_cfg["chat_ids"] = list(args.chat_ids or [])
+    if args.as_identity:
+        notify_cfg["as"] = args.as_identity
+
+    if args.date:
+        target_date = normalize_date(args.date)
+        md_path, month_days = load_month_days_for_date(target_date, report_file, output_dir)
+    elif report_file is not None:
+        store = load_monthly_store(report_file)
+        all_days = store.get("days", {})
+        if not all_days:
+            print(f"报表 {report_file} 暂无任何日期记录。", file=sys.stderr)
+            return 1
+        target_date = max(all_days.keys())
+        month_key = target_date[:7]
+        md_path = report_file
+        month_days = {k: v for k, v in all_days.items() if k.startswith(f"{month_key}-")}
+    else:
+        print("按月分文件模式下请提供 --date YYYY-MM-DD。", file=sys.stderr)
+        return 2
+
+    day_summary = month_days.get(target_date)
+    if not day_summary:
+        print(f"未在 {md_path} 中找到 {target_date} 的记录。", file=sys.stderr)
+        return 1
+
+    msg_text = format_feishu_markdown(
+        day_summary,
+        month_days=month_days,
+        include_monthly_summary=bool(notify_cfg.get("include_monthly_summary", True)),
+    )
+    res = send_feishu_notification(
+        msg_text,
+        date_str=target_date,
+        notify_cfg=notify_cfg,
+        dry_run=bool(args.dry_run),
+    )
+    if args.dry_run:
+        print("=== 飞书消息预览 ===")
+        print(msg_text)
+        print("====================")
+    print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -787,8 +1053,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--report-file", help="覆盖单文件汇总报表路径（所有月份合一）")
     p_rec.add_argument("--co-owner-mode", choices=["split", "first", "raw"], help="多人业绩归属方式")
     p_rec.add_argument("--skip-date-verify", action="store_true", help="跳过报表标题日期校验（仅调试用）")
+    notify_group = p_rec.add_mutually_exclusive_group()
+    notify_group.add_argument("--notify", action="store_true", help="落盘后强制发送飞书通知")
+    notify_group.add_argument("--no-notify", action="store_true", help="仅落盘，不发送飞书通知")
+    p_rec.add_argument("--dry-run", action="store_true", help="飞书推送仅预览不实际发送")
     p_rec.add_argument("--json", action="store_true", help="以 JSON 格式输出结果")
     p_rec.set_defaults(func=cmd_record)
+
+    p_notify = sub.add_parser("notify", help="将已归档的某日及当月累计业绩发送到飞书")
+    p_notify.add_argument("--date", help="指定发送日期（YYYY-MM-DD；单文件模式下省略则默认最新一天）")
+    p_notify.add_argument("--config", help="外部 JSON 配置文件路径")
+    p_notify.add_argument("--output-dir", help="覆盖输出目录（按月分文件模式）")
+    p_notify.add_argument("--report-file", help="覆盖单文件汇总报表路径（所有月份合一）")
+    p_notify.add_argument("--user-id", action="append", dest="user_ids", help="临时覆盖飞书接收用户 open_id（可重复指定多人）")
+    p_notify.add_argument("--chat-id", action="append", dest="chat_ids", help="临时覆盖飞书接收群 chat_id（可重复指定多群）")
+    p_notify.add_argument("--as", dest="as_identity", choices=["bot", "user"], help="发送身份（bot 或 user）")
+    p_notify.add_argument("--dry-run", action="store_true", help="仅预览消息与请求，不实际发送")
+    p_notify.set_defaults(func=cmd_notify)
 
     p_show = sub.add_parser("show", help="查看已归档的某日、某月或全量汇总报表")
     p_show.add_argument("--date", help="查看指定日期（YYYY-MM-DD）")

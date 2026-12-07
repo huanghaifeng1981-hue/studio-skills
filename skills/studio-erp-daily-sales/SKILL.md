@@ -2,7 +2,7 @@
 name: studio-erp-daily-sales
 description: 通过浏览器（ego-browser）操作影楼 ERP「财务管理 → 日报表」，仅读取收入表「业绩归属」与「收款」两栏（多人业绩平均分），按单日或指定日期统计各人当日总业绩并幂等写入按月汇总的 Markdown 报表文档。
 metadata:
-  version: "26.12.7"
+  version: "26.12.8"
   status: active
   title: ERP 门市日业绩月度汇总
 ---
@@ -31,7 +31,8 @@ metadata:
   - 表头强校验：自动跳过首行 `收入表` 标题横幅与表尾 `合计/小计` 汇总行，强制要求表头同时存在「**业绩归属**」与「**收款**」两列（当日 0 笔空表除外）；缺失任一列即报错中止，绝不静默回退到「门市」列或固定列下标。
   - 归属字段：取「**业绩归属**」栏；若一行有 2 人、3 人或多人（以逗号/顿号/斜杠分隔），默认 `co_owner_mode: "split"` 将该笔收款**平均分**给每个人（使用 `Decimal` 精确计算，分不尽的 `0.01` 元尾差补在第一位以保证每人之和与收入表总额严格相等）。
   - 金额字段：取「**收款**」栏数值（如 `499.0[抖音]`、`1501.0[充值]`、`-1899.0[退款]` 均按完整收款格式校验汇总；异常非金额文本立即报错）。
-- **操作授权与只读边界**：对 ERP 仅做只读查询，**严禁**点击「批量审核」「发送短信日报表」等任何有副作用的按钮；遇到登录页或会话过期时，调用 `task.handOff()` 交由用户手动登录。
+  - **飞书结果推送（可选）**：当外部配置启用 `feishu_notify.enabled: true`（并配置了 `user_ids` / `chat_ids`，兼容单值 `user_id` / `chat_id`）时，更新完报表后自动经 `lark-cli im +messages-send` 将当日业绩与本月累计汇总推送至指定多位成员私聊或飞书群（每位接收方独立按内容哈希生成 `idempotency-key` 防止重复刷屏）。
+- **操作授权与只读边界**：对 ERP 仅做只读查询，**严禁**点击「批量审核」「发送短信日报表」等任何有副作用的按钮；遇到登录页或会话过期时，调用 `task.handOff()` 交由用户手动登录。飞书推送仅在外部配置显式开启 `feishu_notify.enabled: true` 或用户明确要求发送时执行，严禁在批量补录历史数据时逐日刷屏（脚本批量录入时默认仅推送最新一天，也可传 `--no-notify` 静默补录）。
 
 ## 3. 执行步骤
 
@@ -68,6 +69,11 @@ metadata:
    python3 scripts/update_monthly_report.py record --input-json "<临时JSON绝对路径>"
    ```
    - 如需临时覆盖输出位置，可附加 `--report-file "<目标单文件.md>"`（单文件多月汇总）或 `--output-dir "<目标目录>"`（按月分文件）。
+   - 若外部配置已开启 `feishu_notify.enabled: true`，`record` 落盘后会自动把当日与本月累计结果发送到飞书；批量补查不想发消息时附加 `--no-notify`，单独重发或预览可运行：
+     ```sh
+     python3 scripts/update_monthly_report.py notify --date 2026-12-06 --dry-run
+     python3 scripts/update_monthly_report.py notify --date 2026-12-06
+     ```
    - 仅查看已归档报表时可直接运行：
      ```sh
      python3 scripts/update_monthly_report.py show --date 2026-12-02

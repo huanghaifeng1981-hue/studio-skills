@@ -13,11 +13,12 @@
 | [studio-checkin-video](skills/studio-checkin-video/SKILL.md) | 选片短视频打卡流程 | 26.11.29 | active | 从 ERP 选片表到底片提取、选片、剪映制片、原 NAS 回存、年度总表与副本清理全流程 |
 | [studio-audio-notes](skills/studio-audio-notes/SKILL.md) | 录音整理助手 | 26.12.2 | active | 原始音视频命名与归档，客户选片沟通、会议及培训录音转写与摘要 |
 | [studio-capture-one-raw-convert](skills/studio-capture-one-raw-convert/SKILL.md) | 飞思 AI 转档 | 26.11.28 | active | 经 AppleScript 对客人 RAW 逐张调色温色调、人物与环境分区曝光、套默认润饰并导出原尺寸 100 质量 JPG |
-| [studio-erp-daily-sales](skills/studio-erp-daily-sales/SKILL.md) | ERP 门市日业绩月度汇总 | 26.12.7 | active | 通过浏览器查 ERP 日报表收入表（业绩归属+收款，多人平均分），按月汇总输出 Markdown 报表 |
+| [studio-erp-daily-sales](skills/studio-erp-daily-sales/SKILL.md) | ERP 门市日业绩月度汇总 | 26.12.8 | active | 通过浏览器查 ERP 日报表收入表（业绩归属+收款，多人平均分），按月汇总输出 Markdown 并支持飞书推送 |
 | [studio-feishu-message-check](skills/studio-feishu-message-check/SKILL.md) | 飞书消息检查 | 26.12.4 | active | 只读检查飞书群聊与私聊消息（日报提交核对、付款/打卡/卫生截图下载压缩与关键词搜索） |
 | [studio-daily-ops-audit](skills/studio-daily-ops-audit/SKILL.md) | 门店每日巡检与汇报 | 26.12.5 | active | 基于飞书消息检查、ERP 选片表与 NAS 目录校验执行门店 4 项每日巡检（卫生 5 区/日报/选片录音/门市三项） |
-| [studio-local-cleanup](skills/studio-local-cleanup/SKILL.md) | 米乐摄影局部清理 | 26.12.11 | draft | 承接飞思转档全尺寸 JPG，执行色彩无损的背景污点/非接触穿帮局部清理、PhotoCraft 多图层复核包直出与赛马评测 |
-| [studio-sample-publishing](skills/studio-sample-publishing/SKILL.md) | 摄影主题样片上架 | 26.12.9 | draft | 标准归档、四位主题编号、缩图加 Logo、欢景云上传归类和封面核验 |
+| [studio-local-cleanup](skills/studio-local-cleanup/SKILL.md) | 米乐摄影局部清理 | 26.12.12 | active | 承接飞思转档全尺寸 JPG，执行色彩无损的背景污点/非接触穿帮局部清理、PhotoCraft 多图层复核包直出与赛马评测 |
+| [studio-sample-publishing](skills/studio-sample-publishing/SKILL.md) | 摄影主题样片上架 | 26.12.10 | active | 标准归档、四位主题编号、缩图加 Logo、欢景云上传归类和封面核验 |
+| [studio-employee-penalty](skills/studio-employee-penalty/SKILL.md) | 员工扣款登记与卡片出图 | 26.12.6 | active | 写入飞书多维表格「02员工扣款表」（四位顺序编号、防重、改状态），并用浏览器按人裁切看板独立卡片截图 |
 | [studio-refund-registration](skills/studio-refund-registration/SKILL.md) | 客服退款登记 | 26.12.3 | active | 读取飞书「04退款提成冲回表」实时表头，校验金额、查重、确认后登记，并支持只读核对超时结果 |
 
 ## 目录结构（代码仓 vs 数据目录）

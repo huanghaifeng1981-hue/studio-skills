@@ -5,10 +5,13 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "update_monthly_report.py"
 SPEC = importlib.util.spec_from_file_location("update_monthly_report", SCRIPT_PATH)
@@ -280,7 +283,7 @@ class UpdateMonthlyReportTests(unittest.TestCase):
                 encoding="utf-8",
             )
             rec_buf = io.StringIO()
-            with contextlib.redirect_stdout(rec_buf):
+            with mock.patch.dict(os.environ, {"STUDIO_DATA_DIR": str(tmp)}), contextlib.redirect_stdout(rec_buf):
                 rc_rec = MOD.main(["record", "--input-json", str(good_day), "--output-dir", str(out_dir)])
             self.assertEqual(rc_rec, 0)
 
@@ -326,9 +329,9 @@ class UpdateMonthlyReportTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # 首次写入单文件
+            # 首次写入单文件（隔离外部 StudioData，避免触发真实飞书配置）
             rec_buf = io.StringIO()
-            with contextlib.redirect_stdout(rec_buf):
+            with mock.patch.dict(os.environ, {"STUDIO_DATA_DIR": str(tmp)}), contextlib.redirect_stdout(rec_buf):
                 rc = MOD.main(["record", "--input-json", str(batch_file), "--report-file", str(report_file)])
             self.assertEqual(rc, 0)
             content = report_file.read_text(encoding="utf-8")
@@ -341,7 +344,7 @@ class UpdateMonthlyReportTests(unittest.TestCase):
             # 给文件加上知识库 YAML frontmatter（含 feishu_url），再次更新应原样保留
             fm = '---\nversion: "26.12.1"\nimplementation: "在用"\nfeishu_url: "https://example.feishu.cn/wiki/test"\n---\n\n'
             report_file.write_text(fm + content, encoding="utf-8")
-            with contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.dict(os.environ, {"STUDIO_DATA_DIR": str(tmp)}), contextlib.redirect_stdout(io.StringIO()):
                 rc2 = MOD.main(["record", "--input-json", str(batch_file), "--report-file", str(report_file)])
             self.assertEqual(rc2, 0)
             updated = report_file.read_text(encoding="utf-8")
@@ -360,6 +363,87 @@ class UpdateMonthlyReportTests(unittest.TestCase):
             self.assertIn("2026年12月", out_all.getvalue())
             self.assertIn("2026年11月", out_all.getvalue())
             self.assertNotIn(MOD.DATA_MARKER_START, out_all.getvalue())
+
+    def test_feishu_notify_format_validation_and_cli_dispatch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            report_file = tmp / "门市日业绩统计.md"
+            cfg_file = tmp / "cfg.json"
+            cfg_file.write_text(
+                json.dumps(
+                    {
+                        "report_file": str(report_file),
+                        "feishu_notify": {
+                            "enabled": True,
+                            "cli": "lark-cli",
+                            "as": "bot",
+                            "user_ids": ["ou_test_user_1", "ou_test_user_2"],
+                            "chat_ids": [],
+                            "include_monthly_summary": True,
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            batch_file = tmp / "day.json"
+            batch_file.write_text(
+                json.dumps(
+                    {
+                        "date": "2026-12-06",
+                        "header_text": "日报表 2026年12月06日 旗舰店",
+                        "rows": [
+                            ["\u00a0\u00a0f收入表"],
+                            SAMPLE_HEADER,
+                            ["", "1", "A", "依依", "套系", "依依,乐乐", "0", "1000.0[抖音]", "1000.0", "套系", "", "", ""],
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            # 未指定任何接收目标应报错
+            with self.assertRaises(ValueError):
+                MOD.send_feishu_notification("hi", "2026-12-06", {"user_ids": [], "chat_ids": []})
+
+            fake_proc = subprocess.CompletedProcess(args=["lark-cli"], returncode=0, stdout='{"ok":true}', stderr="")
+            with mock.patch.object(MOD, "resolve_lark_cli", return_value="/usr/local/bin/lark-cli"), mock.patch.object(
+                MOD.subprocess, "run", return_value=fake_proc
+            ) as mock_run:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = MOD.main(["record", "--config", str(cfg_file), "--input-json", str(batch_file)])
+                self.assertEqual(rc, 0)
+                self.assertEqual(mock_run.call_count, 2)
+                called_cmds = [call.args[0] for call in mock_run.call_args_list]
+                sent_text = mock_run.call_args_list[0].kwargs["input"]
+                self.assertIn("ou_test_user_1", called_cmds[0])
+                self.assertIn("ou_test_user_2", called_cmds[1])
+                # 两位接收方的 idempotency-key 应各自独立
+                key1 = called_cmds[0][called_cmds[0].index("--idempotency-key") + 1]
+                key2 = called_cmds[1][called_cmds[1].index("--idempotency-key") + 1]
+                self.assertNotEqual(key1, key2)
+                self.assertIn("【门市日业绩】2026-12-06", sent_text)
+                self.assertIn("1000.00 元", sent_text)
+                self.assertIn("【2026年12月累计】", sent_text)
+
+                # --no-notify 不触发发送
+                mock_run.reset_mock()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_no = MOD.main(
+                        ["record", "--config", str(cfg_file), "--input-json", str(batch_file), "--no-notify"]
+                    )
+                self.assertEqual(rc_no, 0)
+                self.assertEqual(mock_run.call_count, 0)
+
+                # 单独调用 notify --dry-run
+                out_dry = io.StringIO()
+                with contextlib.redirect_stdout(out_dry):
+                    rc_n = MOD.main(["notify", "--config", str(cfg_file), "--date", "2026-12-06", "--dry-run"])
+                self.assertEqual(rc_n, 0)
+                self.assertIn("--dry-run", mock_run.call_args.args[0])
+                self.assertIn("飞书消息预览", out_dry.getvalue())
 
 
 if __name__ == "__main__":
