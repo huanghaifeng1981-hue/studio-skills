@@ -2,8 +2,8 @@
 name: studio-sample-publishing
 description: 将 NAS 摄影主题样片整理归档，通过 Capture One 导出、PhotoCraft 批量加店标，并在欢景云作品管理上传、按照片内容归类和设封面。
 metadata:
-  version: "26.12.9"
-  status: draft
+  version: "26.12.10"
+  status: active
   title: 摄影主题样片上架
 ---
 

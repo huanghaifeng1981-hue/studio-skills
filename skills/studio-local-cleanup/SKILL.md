@@ -2,8 +2,8 @@
 name: studio-local-cleanup
 description: 承接飞思（Capture One）RAW 转档后的全尺寸 JPG，在磨皮调色前执行色彩无损的背景孤立污点与非接触背景穿帮局部自动清理、贴身穿帮直出 PhotoCraft 多图层复核包（.pcraft/.psd）、三色样本入库与多引擎赛马对比评测。
 metadata:
-  version: "26.12.11"
-  status: draft
+  version: "26.12.12"
+  status: active
   title: 米乐摄影局部清理
 ---
 
@@ -24,7 +24,7 @@ metadata:
 
 ## 2. 环境、配置与边界
 
-- **支持平台**：面向 macOS 与 Windows 双平台纯 Python 架构（当前处于里程碑规划与骨架建设阶段，状态为 `draft`）。
+- **支持平台**：面向 macOS 与 Windows 双平台纯 Python 架构（已在 macOS 实测验证，Windows 待验证，状态为 `active`）。
 - **外部数据目录（严格遵循代码与数据分家）**：
   - 运行虚拟环境：`~/Documents/ChatGPT/StudioData/models/studio-local-cleanup/.venv/`（Python `3.11+`）
   - 本机端点与 NAS 地址配置：`~/Documents/ChatGPT/StudioData/config/studio-local-cleanup/engines.local.yaml`（登记真实 3090 端点及门店 NAS 参考库 SMB 地址；API Key 仅通过环境变量读取，不落盘）

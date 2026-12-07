@@ -1,0 +1,28 @@
+{
+  "wiki_url": "https://example.feishu.cn/wiki/<wiki_node_token>",
+  "base_token": "<bitable_app_token>",
+  "table_id": "tblXXXXXXXXXXXXXX",
+  "smb_share_root": "<本机挂载的同一 SMB 共享根目录>",
+  "table_name": "02员工扣款表",
+  "views": {
+    "grid": "vewXXXXXXXX",
+    "kanban": "vewYYYYYYYY"
+  },
+  "defaults": {
+    "issuer": "陈店长"
+  },
+  "kanban_columns": [
+    "妆造部",
+    "门市部",
+    "摄影部",
+    "数码部"
+  ],
+  "employees": {
+    "张三": {
+      "open_id": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "department": "门市部",
+      "role": "门市",
+      "manager": "王主管"
+    }
+  }
+}
