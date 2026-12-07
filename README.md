@@ -18,6 +18,7 @@
 | [studio-daily-ops-audit](skills/studio-daily-ops-audit/SKILL.md) | 门店每日巡检与汇报 | 26.12.5 | active | 基于飞书消息检查、ERP 选片表与 NAS 目录校验执行门店 4 项每日巡检（卫生 5 区/日报/选片录音/门市三项） |
 | [studio-local-cleanup](skills/studio-local-cleanup/SKILL.md) | 米乐摄影局部清理 | 26.12.11 | draft | 承接飞思转档全尺寸 JPG，执行色彩无损的背景污点/非接触穿帮局部清理、PhotoCraft 多图层复核包直出与赛马评测 |
 | [studio-sample-publishing](skills/studio-sample-publishing/SKILL.md) | 摄影主题样片上架 | 26.12.9 | draft | 标准归档、四位主题编号、缩图加 Logo、欢景云上传归类和封面核验 |
+| [studio-refund-registration](skills/studio-refund-registration/SKILL.md) | 客服退款登记 | 26.12.3 | active | 读取飞书「04退款提成冲回表」实时表头，校验金额、查重、确认后登记，并支持只读核对超时结果 |
 
 ## 目录结构（代码仓 vs 数据目录）
 

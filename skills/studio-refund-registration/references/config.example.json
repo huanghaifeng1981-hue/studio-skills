@@ -1,0 +1,10 @@
+{
+  "base_token": "",
+  "table_id": "",
+  "field_rules": {
+    "required_field_ids": null,
+    "amount_field_ids": null,
+    "today_field_ids": null,
+    "unique_field_ids": null
+  }
+}
