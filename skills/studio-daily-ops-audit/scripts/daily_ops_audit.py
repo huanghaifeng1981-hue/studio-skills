@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,14 @@ from typing import Any
 
 DEFAULT_TZ_OFFSET = "+08:00"
 DEFAULT_SUBPROCESS_TIMEOUT = 180.0
+DEFAULT_NOTIFY_TIMEOUT = 30.0
+DEFAULT_FEISHU_NOTIFY = {
+    "enabled": False,
+    "cli": "lark-cli",
+    "as": "bot",
+    "user_ids": [],
+    "chat_ids": [],
+}
 DEFAULT_AUDIO_EXTS = (".wma", ".m4a", ".mp3", ".wav", ".aac", ".amr", ".flac", ".ogg")
 DEFAULT_HYGIENE_ZONES = (
     {"id": "storefront_1f", "label": "门市一楼卫生图", "owner_group": "storefront"},
@@ -117,6 +127,13 @@ def _default_config() -> dict[str, Any]:
             "month_dir_template": "{month}月",
             "audio_extensions": list(DEFAULT_AUDIO_EXTS),
         },
+        "feishu_notify": {
+            "enabled": False,
+            "cli": "lark-cli",
+            "as": "bot",
+            "user_ids": [],
+            "chat_ids": [],
+        },
     }
 
 
@@ -135,11 +152,20 @@ def load_config(config_path: str | None) -> tuple[dict[str, Any], Path, bool]:
     if "timezone_offset" in raw:
         merged["timezone_offset"] = str(raw["timezone_offset"]).strip() or DEFAULT_TZ_OFFSET
 
-    for dict_key in ("erp", "feishu_targets", "selection_recording"):
+    for dict_key in ("erp", "feishu_targets", "selection_recording", "feishu_notify"):
         if dict_key in raw:
             if not isinstance(raw[dict_key], dict):
                 raise ValueError(f"配置字段 '{dict_key}' 必须为 JSON 对象: {path}")
             merged[dict_key].update(raw[dict_key])
+
+    notify_cfg = merged["feishu_notify"]
+    notify_cfg["enabled"] = bool(notify_cfg.get("enabled", False))
+    notify_cfg["cli"] = str(notify_cfg.get("cli") or "lark-cli").strip() or "lark-cli"
+    notify_cfg["as"] = str(notify_cfg.get("as") or "bot").strip() or "bot"
+    if "user_ids" in notify_cfg:
+        notify_cfg["user_ids"] = _ensure_str_list(notify_cfg["user_ids"], "feishu_notify.user_ids")
+    if "chat_ids" in notify_cfg:
+        notify_cfg["chat_ids"] = _ensure_str_list(notify_cfg["chat_ids"], "feishu_notify.chat_ids")
 
     if "roles" in raw:
         if not isinstance(raw["roles"], dict):
@@ -1103,6 +1129,169 @@ def render_audit_draft_md(bundle: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def build_feishu_idempotency_key(date_str: str, message_text: str, target_id: str = "") -> str:
+    compact_date = date_str.replace("-", "")
+    raw = f"{target_id}\n{message_text}" if target_id else message_text
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+    return f"daily-ops-audit-{compact_date}-{digest}"
+
+
+def _extract_notify_target(kind: str, raw_entry: str) -> tuple[str, str]:
+    """Return (target_id, display_label) for a user_id or chat_id config entry."""
+    text = raw_entry.strip()
+    if kind == "user_id":
+        label, _, oid = _parse_person_spec(text)
+        if not oid or not oid.startswith("ou_"):
+            raise ValueError(
+                f"飞书私聊接收人格式无效: {raw_entry!r}，请填写 open_id（ou_xxx）或 '姓名<ou_xxx>'。"
+            )
+        return oid, label
+    m = re.fullmatch(r"^(.+?)\s*[<（(]\s*(oc_[A-Za-z0-9_-]+)\s*[>）)]$", text)
+    if m:
+        return m.group(2).strip(), m.group(1).strip()
+    if text.startswith("oc_"):
+        return text, text
+    raise ValueError(f"飞书群接收目标格式无效: {raw_entry!r}，请填写 chat_id（oc_xxx）或 '群名<oc_xxx>'。")
+
+
+def resolve_feishu_notify_targets(notify_cfg: dict[str, Any]) -> list[dict[str, str]]:
+    targets: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(kind: str, raw_val: Any) -> None:
+        if isinstance(raw_val, list):
+            for item in raw_val:
+                _add(kind, item)
+            return
+        val = str(raw_val or "").strip()
+        if not val:
+            return
+        target_id, label = _extract_notify_target(kind, val)
+        key = (kind, target_id)
+        if key not in seen:
+            seen.add(key)
+            targets.append({"target_type": kind, "target": target_id, "label": label})
+
+    _add("user_id", notify_cfg.get("user_ids"))
+    _add("user_id", notify_cfg.get("user_id"))
+    _add("chat_id", notify_cfg.get("chat_ids"))
+    _add("chat_id", notify_cfg.get("chat_id"))
+    if not targets:
+        raise ValueError("飞书推送配置未指定接收目标，请配置 feishu_notify.user_ids 或 feishu_notify.chat_ids。")
+    return targets
+
+
+def resolve_lark_cli(cli_name: str = "lark-cli") -> str:
+    found = shutil.which(cli_name)
+    if found:
+        return found
+    fallback = Path.home() / ".local" / "bin" / cli_name
+    if fallback.is_file():
+        return str(fallback)
+    raise FileNotFoundError(f"未找到飞书 CLI 工具 {cli_name!r}，请确认已安装 lark-cli 并配置好 PATH。")
+
+
+def send_feishu_notification(
+    message_text: str,
+    date_str: str,
+    notify_cfg: dict[str, Any],
+    *,
+    dry_run: bool = False,
+    timeout: float = DEFAULT_NOTIFY_TIMEOUT,
+) -> dict[str, Any]:
+    cleaned_msg = message_text.strip()
+    if not cleaned_msg:
+        raise ValueError("待发送的飞书巡检汇报正文为空，已拒绝发送。")
+
+    targets = resolve_feishu_notify_targets(notify_cfg)
+    identity = str(notify_cfg.get("as", "bot")).strip() or "bot"
+    if identity not in {"bot", "user"}:
+        raise ValueError(f"不支持的飞书发送身份: {identity!r}，仅支持 'bot' 或 'user'。")
+
+    cli_bin = resolve_lark_cli(str(notify_cfg.get("cli", "lark-cli")).strip() or "lark-cli")
+    deliveries: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    for item in targets:
+        target_type = item["target_type"]
+        target_val = item["target"]
+        label = item["label"]
+        idem_key = build_feishu_idempotency_key(date_str, cleaned_msg, target_val)
+        cmd = [
+            cli_bin,
+            "im",
+            "+messages-send",
+            "--as",
+            identity,
+            "--user-id" if target_type == "user_id" else "--chat-id",
+            target_val,
+            "--markdown",
+            "-",
+            "--idempotency-key",
+            idem_key,
+        ]
+        if dry_run:
+            cmd.append("--dry-run")
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                input=cleaned_msg,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            errors.append(f"{label}({target_type}={target_val}) 超时（超过 {timeout:g} 秒）")
+            continue
+
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip()
+            errors.append(f"{label}({target_type}={target_val}) 失败（退出码 {proc.returncode}）：{detail}")
+        else:
+            deliveries.append(
+                {
+                    "ok": True,
+                    "dry_run": dry_run,
+                    "label": label,
+                    "target_type": target_type,
+                    "target": target_val,
+                    "as": identity,
+                    "idempotency_key": idem_key,
+                    "stdout": proc.stdout.strip(),
+                }
+            )
+
+    if errors:
+        raise RuntimeError(
+            f"飞书消息部分或全部发送失败（成功 {len(deliveries)}/{len(targets)}）：" + "；".join(errors)
+        )
+
+    return {
+        "ok": True,
+        "dry_run": dry_run,
+        "sent_count": len(deliveries),
+        "deliveries": deliveries,
+    }
+
+
+def _summarize_feishu_notify_config(notify_cfg: dict[str, Any]) -> dict[str, Any]:
+    enabled = bool(notify_cfg.get("enabled", False))
+    try:
+        targets = resolve_feishu_notify_targets(notify_cfg)
+    except ValueError:
+        targets = []
+    return {
+        "enabled": enabled,
+        "as": str(notify_cfg.get("as", "bot")).strip() or "bot",
+        "recipient_count": len(targets),
+        "recipients": [f"{t['label']}<{t['target']}>" if t["label"] != t["target"] else t["target"] for t in targets],
+    }
+
+
 def cmd_collect(args: argparse.Namespace) -> int:
     cfg, cfg_path, cfg_exists = load_config(args.config)
     tz_offset = str(cfg.get("timezone_offset") or DEFAULT_TZ_OFFSET)
@@ -1194,6 +1383,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
         all_warnings.extend(section.get("warnings") or [])
 
     erp_cfg = cfg.get("erp") or {}
+    notify_summary = _summarize_feishu_notify_config(cfg.get("feishu_notify") or {})
     bundle = {
         "ok": True,
         "date": date_str,
@@ -1202,6 +1392,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
             "base_url": str(erp_cfg.get("base_url") or ""),
             "shop_id": str(erp_cfg.get("shop_id") or "1"),
         },
+        "feishu_notify": notify_summary,
         "warnings": list(dict.fromkeys(all_warnings)),
         "hygiene_check": hygiene_check,
         "daily_report_check": daily_report_check,
@@ -1221,6 +1412,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
                 "ok": True,
                 "date": date_str,
                 "erp": bundle["erp"],
+                "feishu_notify": notify_summary,
                 "warnings": bundle["warnings"],
                 "hygiene_image_count": hygiene_check["total_images_in_growth_group"],
                 "daily_report": {
@@ -1235,11 +1427,86 @@ def cmd_collect(args: argparse.Namespace) -> int:
                 },
                 "audit_draft_md": str(draft_md),
                 "audit_bundle_json": str(bundle_json),
+                "audit_report_md": str(out_dir / "audit_report.md"),
             },
             ensure_ascii=False,
             indent=2,
         )
     )
+    return 0
+
+
+def cmd_notify(args: argparse.Namespace) -> int:
+    cfg, _, _ = load_config(args.config)
+    tz_offset = str(cfg.get("timezone_offset") or DEFAULT_TZ_OFFSET)
+    target_date = resolve_target_date(args.date, tz_offset)
+    date_str = target_date.isoformat()
+
+    notify_cfg = dict(cfg.get("feishu_notify") or {})
+    if args.user_ids or args.chat_ids:
+        notify_cfg["user_id"] = ""
+        notify_cfg["user_ids"] = list(args.user_ids or [])
+        notify_cfg["chat_id"] = ""
+        notify_cfg["chat_ids"] = list(args.chat_ids or [])
+    if args.as_identity:
+        notify_cfg["as"] = args.as_identity
+
+    sources_given = sum(bool(x) for x in (args.report_file, args.message is not None, args.stdin))
+    if sources_given > 1:
+        raise ValueError("--report-file、--message 与 --stdin 不能同时使用。")
+
+    base_outputs = (get_studio_data_dir() / "outputs" / "studio-daily-ops-audit").resolve()
+    default_report_path = (base_outputs / date_str / "audit_report.md").resolve()
+    if not default_report_path.is_relative_to(base_outputs):
+        raise ValueError(f"默认汇报路径越界: {default_report_path}")
+
+    report_path_used: Path | None = None
+    if args.report_file:
+        report_path_used = Path(args.report_file).expanduser().resolve()
+        if not report_path_used.is_file():
+            raise FileNotFoundError(f"巡检汇报文件不存在: {report_path_used}")
+        msg_text = report_path_used.read_text(encoding="utf-8")
+    elif args.message is not None:
+        msg_text = args.message
+    elif args.stdin:
+        msg_text = sys.stdin.read()
+    else:
+        if not default_report_path.is_file():
+            raise FileNotFoundError(
+                f"未找到当日最终巡检汇报文件: {default_report_path}。"
+                "请先完成看图核验并写入 audit_report.md，或通过 --report-file / --message / --stdin 传入正文。"
+            )
+        report_path_used = default_report_path
+        msg_text = default_report_path.read_text(encoding="utf-8")
+
+    cleaned_msg = msg_text.strip()
+    if not cleaned_msg:
+        raise ValueError("待发送的飞书巡检汇报正文为空，已拒绝发送。")
+
+    saved_report_path: str | None = None
+    if report_path_used is None and not args.dry_run and not args.no_save_report:
+        _atomic_write_text(default_report_path, cleaned_msg + "\n")
+        saved_report_path = str(default_report_path)
+
+    res = send_feishu_notification(
+        cleaned_msg,
+        date_str=date_str,
+        notify_cfg=notify_cfg,
+        dry_run=bool(args.dry_run),
+        timeout=args.timeout,
+    )
+    out_obj: dict[str, Any] = {
+        "ok": True,
+        "date": date_str,
+        "dry_run": res["dry_run"],
+        "sent_count": res["sent_count"],
+        "deliveries": res["deliveries"],
+    }
+    if report_path_used is not None:
+        out_obj["report_file"] = str(report_path_used)
+    elif saved_report_path is not None:
+        out_obj["saved_report_file"] = saved_report_path
+    print(json.dumps(out_obj, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -1290,6 +1557,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--empty-selection", action="store_true", help="明确声明当日 ERP 选片表为 0 单")
     p_rec.add_argument("--recording-root", help="临时覆盖 NAS 选片录音根目录")
     p_rec.set_defaults(func=cmd_check_recordings)
+
+    p_notify = sub.add_parser("notify", help="将最终《门店每日巡检汇报》推送到配置的飞书联系人或群")
+    p_notify.add_argument("--date", help="巡检日期 YYYY-MM-DD（默认今天）")
+    p_notify.add_argument("--report-file", help="最终巡检汇报 Markdown 文件路径（默认读取当日 outputs 下的 audit_report.md）")
+    p_notify.add_argument("--message", help="直接传入 Markdown 汇报正文")
+    p_notify.add_argument("--stdin", action="store_true", help="从标准输入读取 Markdown 汇报正文")
+    p_notify.add_argument("--user-id", dest="user_ids", action="append", help="临时覆盖飞书私聊接收人（支持 ou_xxx 或 '姓名<ou_xxx>'，可重复传）")
+    p_notify.add_argument("--chat-id", dest="chat_ids", action="append", help="临时覆盖飞书群接收目标（支持 oc_xxx 或 '群名<oc_xxx>'，可重复传）")
+    p_notify.add_argument("--as", dest="as_identity", choices=("bot", "user"), help="临时覆盖 lark-cli 发送身份（默认取配置，通常为 bot）")
+    p_notify.add_argument("--dry-run", action="store_true", help="仅预览 lark-cli 请求，不实际发送")
+    p_notify.add_argument("--no-save-report", action="store_true", help="通过 --message/--stdin 发送时不落盘到默认 audit_report.md")
+    p_notify.add_argument("--timeout", type=float, default=DEFAULT_NOTIFY_TIMEOUT, help="单次飞书发送超时秒数（默认 30）")
+    p_notify.set_defaults(func=cmd_notify)
 
     return parser
 
