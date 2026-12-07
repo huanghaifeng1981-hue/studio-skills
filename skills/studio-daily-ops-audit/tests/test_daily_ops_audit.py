@@ -326,6 +326,111 @@ class DailyOpsAuditTests(unittest.TestCase):
             self.assertNotIn("排空", draft)
             self.assertIn("门市乙**：当日休假", draft)
 
+    def test_resolve_feishu_notify_targets_parses_specs_dedup_and_validates(self) -> None:
+        targets = doa.resolve_feishu_notify_targets(
+            {
+                "user_ids": ["负责人甲|昵称甲<ou_u1>", "ou_u2", "重复甲<ou_u1>"],
+                "chat_ids": ["测试群<oc_c1>"],
+            }
+        )
+        self.assertEqual(
+            targets,
+            [
+                {"target_type": "user_id", "target": "ou_u1", "label": "负责人甲"},
+                {"target_type": "user_id", "target": "ou_u2", "label": "ou_u2"},
+                {"target_type": "chat_id", "target": "oc_c1", "label": "测试群"},
+            ],
+        )
+        with self.assertRaises(ValueError):
+            doa.resolve_feishu_notify_targets({"user_ids": ["只有姓名没有ID"]})
+        with self.assertRaises(ValueError):
+            doa.resolve_feishu_notify_targets({"user_ids": [], "chat_ids": []})
+
+    def test_build_feishu_idempotency_key_length_and_per_recipient_isolation(self) -> None:
+        k1 = doa.build_feishu_idempotency_key("2026-12-08", "# 巡检汇报\n- 全部通过", "ou_u1")
+        k2 = doa.build_feishu_idempotency_key("2026-12-08", "# 巡检汇报\n- 全部通过", "ou_u2")
+        k1_again = doa.build_feishu_idempotency_key("2026-12-08", "# 巡检汇报\n- 全部通过", "ou_u1")
+        self.assertLessEqual(len(k1), 50)
+        self.assertEqual(k1, k1_again)
+        self.assertNotEqual(k1, k2)
+
+    def test_send_feishu_notification_multi_recipients_and_partial_failure(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return mock.Mock(returncode=0, stdout='{"message_id": "om_ok"}', stderr="")
+
+        notify_cfg = {
+            "enabled": True,
+            "cli": "lark-cli",
+            "as": "bot",
+            "user_ids": ["负责人甲<ou_u1>", "负责人乙<ou_u2>"],
+            "chat_ids": [],
+        }
+        with mock.patch.object(doa, "resolve_lark_cli", return_value="/usr/local/bin/lark-cli"), mock.patch.object(
+            doa.subprocess, "run", side_effect=fake_run
+        ):
+            res = doa.send_feishu_notification("# 今日巡检\n- OK", "2026-12-08", notify_cfg, dry_run=True)
+
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["dry_run"])
+        self.assertEqual(res["sent_count"], 2)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--user-id", calls[0])
+        self.assertIn("ou_u1", calls[0])
+        self.assertIn("--dry-run", calls[0])
+        self.assertIn("ou_u2", calls[1])
+
+        def partial_fail(cmd, **kwargs):
+            if "ou_u2" in cmd:
+                return mock.Mock(returncode=1, stdout="", stderr="permission denied")
+            return mock.Mock(returncode=0, stdout='{"message_id": "om_ok"}', stderr="")
+
+        with mock.patch.object(doa, "resolve_lark_cli", return_value="/usr/local/bin/lark-cli"), mock.patch.object(
+            doa.subprocess, "run", side_effect=partial_fail
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                doa.send_feishu_notification("# 今日巡检\n- OK", "2026-12-08", notify_cfg)
+            self.assertIn("成功 1/2", str(ctx.exception))
+            self.assertIn("ou_u2", str(ctx.exception))
+
+    def test_notify_command_reads_default_report_and_saves_message(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cfg_path = root / "ops.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "feishu_notify": {
+                            "enabled": True,
+                            "as": "bot",
+                            "user_ids": ["负责人甲<ou_u1>", "负责人乙<ou_u2>"],
+                            "chat_ids": [],
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            fake_report = root / "outputs" / "studio-daily-ops-audit" / "2026-12-08" / "audit_report.md"
+            fake_report.parent.mkdir(parents=True)
+            fake_report.write_text("# 门店每日巡检汇报 · 2026-12-08\n- 全部通过", encoding="utf-8")
+
+            captured_msgs: list[str] = []
+
+            def fake_send(msg_text, date_str, notify_cfg, *, dry_run=False, timeout=30.0):
+                captured_msgs.append(msg_text)
+                return {"ok": True, "dry_run": dry_run, "sent_count": 2, "deliveries": []}
+
+            with mock.patch.dict(doa.os.environ, {"STUDIO_DATA_DIR": str(root)}), mock.patch.object(
+                doa, "send_feishu_notification", side_effect=fake_send
+            ):
+                rc = doa.main(["--config", str(cfg_path), "notify", "--date", "2026-12-08"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(captured_msgs), 1)
+            self.assertIn("门店每日巡检汇报", captured_msgs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

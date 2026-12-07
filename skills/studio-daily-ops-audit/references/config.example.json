@@ -74,5 +74,15 @@
       ".flac",
       ".ogg"
     ]
+  },
+  "feishu_notify": {
+    "enabled": false,
+    "cli": "lark-cli",
+    "as": "bot",
+    "user_ids": [
+      "负责人甲<ou_replace_user_1>",
+      "负责人乙<ou_replace_user_2>"
+    ],
+    "chat_ids": []
   }
 }
