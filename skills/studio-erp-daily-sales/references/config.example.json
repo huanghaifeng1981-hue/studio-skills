@@ -4,5 +4,13 @@
   "shop_name": "旗舰店",
   "output_dir": "~/Documents/ChatGPT/StudioData/outputs/studio-erp-daily-sales",
   "report_file": "~/Documents/ChatGPT/StudioData/outputs/studio-erp-daily-sales/门市日业绩统计.md",
-  "co_owner_mode": "split"
+  "co_owner_mode": "split",
+  "feishu_notify": {
+    "enabled": false,
+    "cli": "lark-cli",
+    "as": "bot",
+    "user_ids": ["ou_replace_user_1", "ou_replace_user_2"],
+    "chat_ids": [],
+    "include_monthly_summary": true
+  }
 }

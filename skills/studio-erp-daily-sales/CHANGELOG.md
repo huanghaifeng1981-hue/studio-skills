@@ -1,5 +1,9 @@
 # 变更记录 · studio-erp-daily-sales
 
+## 26.12.8 (2026-12-07) · active
+
+- **飞书结果推送**：新增 `feishu_notify` 外部配置项（支持 `user_ids` / `chat_ids` 多人多群列表并兼容单值 `user_id` / `chat_id`）、`notify` 子命令及 `record` 的 `--notify` / `--no-notify` / `--dry-run` 选项；经本机 `lark-cli im +messages-send` 将当日业绩与本月累计汇总推送至指定飞书私聊或群，内置按接收方与内容哈希生成的独立 `idempotency-key` 防重复刷屏（批量录入仅推送最新一天）。
+
 ## 26.12.7 (2026-12-04) · active
 
 - **实机兼容修复**：兼容小精灵 ERP 原生收入表首行带图标前缀的标题横幅（如 `f收入表`），避免误判为异常数据行。
