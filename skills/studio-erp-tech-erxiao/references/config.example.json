@@ -1,0 +1,22 @@
+{
+  "erp_base_url": "http://erp.example.local",
+  "shop_id": "1",
+  "shop_name": "旗舰店",
+  "output_dir": "~/Documents/ChatGPT/StudioData/outputs/studio-erp-tech-erxiao",
+  "report_file": "~/Documents/ChatGPT/StudioData/outputs/studio-erp-tech-erxiao/技术部二销日业绩统计.md",
+  "co_owner_mode": "split",
+  "guide_names": [
+    "小七"
+  ],
+  "feishu_notify": {
+    "enabled": false,
+    "cli": "lark-cli",
+    "as": "bot",
+    "user_ids": [
+      "ou_replace_user_1",
+      "ou_replace_user_2"
+    ],
+    "chat_ids": [],
+    "include_monthly_summary": true
+  }
+}
