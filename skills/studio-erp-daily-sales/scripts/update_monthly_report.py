@@ -265,6 +265,8 @@ def aggregate_day_payload(
                 continue
 
             amount = parse_amount(raw_amount)
+            if amount < 0:
+                continue
             row_count += 1
             grand_total += amount
 
