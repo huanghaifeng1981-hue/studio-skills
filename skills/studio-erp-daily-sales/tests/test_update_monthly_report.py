@@ -129,26 +129,30 @@ class UpdateMonthlyReportTests(unittest.TestCase):
                 self.assertEqual(summary["total"], "0.00")
                 self.assertEqual(summary["staff"], [])
 
-    def test_three_way_split_and_refund_preserve_exact_total(self) -> None:
-        for raw_amt, expected_total, expected_first, expected_rest in (
-            ("100.0[微信]", Decimal("100.00"), Decimal("33.34"), Decimal("33.33")),
-            ("-100.0[退款]", Decimal("-100.00"), Decimal("-33.34"), Decimal("-33.33")),
-        ):
-            with self.subTest(raw_amt=raw_amt):
-                payload = {
-                    "date": "2026-12-02",
-                    "header_text": "日报表 2026年12月02日 旗舰店",
-                    "rows": [
-                        SAMPLE_HEADER,
-                        ["", "1", "客户", "甲,乙,丙", "套系", "甲,乙,丙", "0", raw_amt, "100.0", "套系", "", "", ""],
-                    ],
-                }
-                summary = MOD.aggregate_day_payload(payload, co_owner_mode="split")
-                staff_map = {item["name"]: Decimal(item["amount"]) for item in summary["staff"]}
-                self.assertEqual(sum(staff_map.values()), expected_total)
-                self.assertEqual(staff_map["甲"], expected_first)
-                self.assertEqual(staff_map["乙"], expected_rest)
-                self.assertEqual(staff_map["丙"], expected_rest)
+    def test_three_way_split_preserves_exact_total_and_skips_refunds(self) -> None:
+        payload = {
+            "date": "2026-12-16",
+            "header_text": "日报表 2026年12月16日 旗舰店",
+            "rows": [
+                SAMPLE_HEADER,
+                ["", "1", "客户", "木木", "套系", "木木", "0", "499.0[抖音]", "499.0", "", "", "", ""],
+                ["", "2", "客户", "木木", "套系", "木木", "0", "-1500.0[微信/支付宝]", "0", "", "", "", ""],
+                ["", "3", "客户", "甲", "套系", "甲,乙,丙", "0", "100.0[微信]", "100.0", "", "", "", ""],
+                ["", "4", "客户", "甲", "套系", "甲,乙,丁", "0", "-100.0[退款]", "0", "", "", "", ""],
+                ["合计", "", "", "", "", "", "", "-1001.0"],
+            ],
+        }
+        summary = MOD.aggregate_day_payload(payload)
+        self.assertEqual(summary["row_count"], 2)
+        self.assertEqual(summary["total"], "599.00")
+        staff_map = {item["name"]: item["amount"] for item in summary["staff"]}
+        self.assertEqual(staff_map, {"木木": "499.00", "甲": "33.34", "乙": "33.33", "丙": "33.33"})
+
+        payload["rows"] = [payload["rows"][0], payload["rows"][2]]
+        refund_only = MOD.aggregate_day_payload(payload)
+        self.assertEqual(refund_only["row_count"], 0)
+        self.assertEqual(refund_only["total"], "0.00")
+        self.assertEqual(refund_only["staff"], [])
 
     def test_header_date_mismatch_or_missing_raises(self) -> None:
         for bad_header in ("日报表\n2026年12月01日 旗舰店", "日报表 旗舰店"):
