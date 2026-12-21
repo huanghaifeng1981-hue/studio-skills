@@ -18,7 +18,7 @@
 | [studio-feishu-message-check](skills/studio-feishu-message-check/SKILL.md) | 飞书消息检查 | 26.12.4 | active | 只读检查飞书群聊与私聊消息（日报提交核对、付款/打卡/卫生截图下载压缩与关键词搜索） |
 | [studio-daily-ops-audit](skills/studio-daily-ops-audit/SKILL.md) | 门店每日巡检与汇报 | 26.12.6 | active | 基于飞书消息检查、ERP 选片表与 NAS 目录校验执行门店 4 项每日巡检（卫生 5 区/日报/选片录音/门市三项），支持飞书定向私聊推送 |
 | [studio-local-cleanup](skills/studio-local-cleanup/SKILL.md) | 米乐摄影局部清理 | 26.12.12 | active | 承接飞思转档全尺寸 JPG，执行色彩无损的背景污点/非接触穿帮局部清理、PhotoCraft 多图层复核包直出与赛马评测 |
-| [studio-sample-publishing](skills/studio-sample-publishing/SKILL.md) | 摄影主题样片上架 | 26.12.10 | active | 标准归档、四位主题编号、缩图加 Logo、欢景云上传归类和封面核验 |
+| [studio-sample-publishing](skills/studio-sample-publishing/SKILL.md) | 摄影主题样片上架 | 26.12.11 | active | 标准归档、四位主题编号、缩图加 Logo、欢景云上传归类和封面核验 |
 | [studio-employee-penalty](skills/studio-employee-penalty/SKILL.md) | 员工扣款登记与卡片出图 | 26.12.6 | active | 写入飞书多维表格「02员工扣款表」（四位顺序编号、防重、改状态），并用浏览器按人裁切看板独立卡片截图 |
 | [studio-refund-registration](skills/studio-refund-registration/SKILL.md) | 客服退款登记 | 26.12.3 | active | 读取飞书「04退款提成冲回表」实时表头，校验金额、查重、确认后登记，并支持只读核对超时结果 |
 
