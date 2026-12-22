@@ -19,13 +19,20 @@ TRANSITIONS = {
 
 def next_action(db: sqlite3.Connection) -> dict:
     row = db.execute("""
-        SELECT order_key, stage FROM jobs WHERE obstacle = '' AND stage <> 'done'
+        SELECT order_key, stage FROM jobs
+        WHERE COALESCE(obstacle, '') = '' AND stage NOT IN ('clean', 'done')
         ORDER BY CASE stage WHEN 'match' THEN 0 WHEN 'copy' THEN 1 ELSE 2 END,
                  rowid LIMIT 1
     """).fetchone()
     if row:
         return {"action": row[1], "order": row[0]}
     blocked = list(db.execute("SELECT order_key, stage, obstacle FROM jobs WHERE obstacle <> '' ORDER BY rowid"))
+    review = [key for (key,) in db.execute("""
+        SELECT order_key FROM jobs
+        WHERE stage = 'clean' AND COALESCE(obstacle, '') = '' ORDER BY rowid
+    """)]
+    if review:
+        return {"action": "review_batch", "orders": review, "blocked": blocked}
     return {"action": "blocked", "orders": blocked} if blocked else {"action": "check_report"}
 
 

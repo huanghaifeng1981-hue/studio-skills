@@ -1,6 +1,7 @@
 """Unit tests for studio-checkin-video scripts/day_queue.py."""
 from __future__ import annotations
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,23 @@ def run_q(db: Path, *args: str) -> dict:
 
 
 class DayQueueTests(unittest.TestCase):
+    def test_review_waits_for_all_ready_orders(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "queue.db"
+            run_q(db, "init", "A", "B", "C")
+            with sqlite3.connect(db) as conn:
+                conn.execute("UPDATE jobs SET stage='report' WHERE order_key='A'")
+                conn.execute("UPDATE jobs SET stage='select', obstacle=NULL WHERE order_key='B'")
+            run_q(db, "block", "C", "缺图")
+            self.assertEqual(run_q(db, "advance", "A", "report", "clean"),
+                             {"action": "select", "order": "B"})
+            for stage, target in [("select", "edit"), ("edit", "archive"),
+                                  ("archive", "report"), ("report", "clean")]:
+                result = run_q(db, "advance", "B", stage, target)
+            self.assertEqual(result, {"action": "review_batch", "orders": ["A", "B"],
+                                      "blocked": [["C", "match", "缺图"]]})
+            self.assertEqual(run_q(db, "resume", "C"), {"action": "match", "order": "C"})
+
     def test_batch_priority_and_full_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / "runs" / "queue.db"

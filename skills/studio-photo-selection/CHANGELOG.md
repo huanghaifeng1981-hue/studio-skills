@@ -1,5 +1,9 @@
 # studio-photo-selection 更新记录
 
+## 26.12.1（2026-12-18）
+
+- 打卡订单合格照片只有 22–24 张时按实际数量保留，选 22 张上片。
+
 ## 26.11.7（2026-11-24 · 清洗迁入 studio-skills 新仓）
 
 - 迁入 `studio-skills` V2 仓库，清理包内冗余的 `README.md`、失效的上古项目指纹 `source-manifest.json`、4 份单次 `release-*.md` 及重复的 `model-policy.md`。
