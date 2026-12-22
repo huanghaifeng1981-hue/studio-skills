@@ -119,6 +119,40 @@ class InstallScriptTests(unittest.TestCase):
             self.assertEqual((target / 'a' / 'SKILL.md').read_text(encoding='utf-8'), 'old')
             self.assertFalse((root / 'skill-backups').exists())
 
+    def test_both_links_new_skill_and_can_be_rerun(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            repo = self._make_repo(home, ['studio-demo'])
+            installer = repo / 'scripts' / 'install.py'
+            cmd = [
+                sys.executable, '-c',
+                'import os, runpy, sys; from pathlib import Path; from unittest.mock import patch; '
+                'os.environ.pop("CODEX_HOME", None); '
+                'home = Path(sys.argv.pop(1)); '
+                'patch.object(Path, "home", return_value=home).start(); '
+                'runpy.run_path(sys.argv.pop(1), run_name="__main__")',
+                str(home), str(installer), '--both',
+            ]
+            codex = home / '.codex' / 'skills' / 'studio-demo'
+            zcode = home / '.zcode' / 'skills' / 'studio-demo'
+            subprocess.run(cmd, check=True, capture_output=True)
+            self.assertFalse(codex.parent.exists())
+            self.assertFalse(zcode.parent.exists())
+
+            zcode.parent.mkdir(parents=True)
+            zcode.touch()
+            failed = subprocess.run(cmd + ['--apply'], capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse(codex.parent.exists())
+            zcode.unlink()
+
+            for _ in range(2):
+                subprocess.run(cmd + ['--apply'], check=True, capture_output=True)
+                for entry in (codex, zcode):
+                    self.assertEqual(entry.readlink(), repo.resolve() / 'skills' / 'studio-demo')
+            for entry in (codex, zcode):
+                self.assertFalse((entry.parent.parent / 'skill-backups').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

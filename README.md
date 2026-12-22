@@ -44,6 +44,14 @@
 
 ## 安装与更新
 
+新建和维护自建技能时统一使用本仓库的 `skills/`，每个技能一个 `studio-*` 目录。新建技能后，在仓库根目录运行一次以下命令，同时为 Codex 和 Zcode 建立软链接。已有的同名目录会先备份。
+
+```sh
+python3 scripts/install.py --both --apply
+```
+
+`--both` 使用 Codex 的技能目录（默认为 `~/.codex/skills`）和 `~/.zcode/skills`。省略 `--apply` 可预览，加 `--skill studio-技能名` 可只接入指定技能。
+
 默认预览变更，加 `--apply` 才实际安装，原有同名技能会自动备份到目标同级的 `skill-backups/`，并保留已有符号链接：
 
 ```sh
